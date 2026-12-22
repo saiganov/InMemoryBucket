@@ -29,7 +29,7 @@ internal sealed class S3RequestPipeline
         _log = log;
     }
 
-    /// <summary>Handles one request. Throws only when a <see cref="FaultAction.Throw"/> rule says so or the caller cancelled.</summary>
+    /// <summary>Handles one request. Throws only when a <see cref="FaultAction.Throw"/> or <see cref="FaultAction.ThrowAfter"/> rule says so or the caller cancelled.</summary>
     public async ValueTask<S3Response> ExecuteAsync(S3Request request, CancellationToken cancellationToken)
     {
         var started = Stopwatch.GetTimestamp();
@@ -44,9 +44,10 @@ internal sealed class S3RequestPipeline
         WarnAboutUnknownHeaders(record, request);
 
         S3Response response;
+        FaultAction? fault;
         try
         {
-            var fault = await _faults.ApplyAsync(record, _options.TimeProvider, cancellationToken).ConfigureAwait(false);
+            fault = await _faults.ApplyAsync(record, _options.TimeProvider, cancellationToken).ConfigureAwait(false);
             switch (fault)
             {
                 case FaultAction.Throw t:
@@ -61,9 +62,13 @@ internal sealed class S3RequestPipeline
                     break;
 
                 default:
-                    response = Authorize(request) is { } denied
-                        ? _processor.Error(request, denied)
-                        : _processor.Process(request);
+                    response = Run(request);
+                    if (fault is FaultAction.Truncate truncate && Truncate(request, response, truncate.Length) is { } cut)
+                    {
+                        record.Faulted = true;
+                        response = cut;
+                    }
+
                     break;
             }
         }
@@ -75,7 +80,46 @@ internal sealed class S3RequestPipeline
 
         Complete(record, response, started);
         LogResponse(record, response);
+        if (fault is FaultAction.ThrowAfter after)
+        {
+            // The store has already changed; the record keeps the real status so a test can tell the write happened.
+            record.Faulted = true;
+            _options.Logger?.LogDebug("{Request} threw {Exception} after the operation (fault rule)", record, after.Exception.GetType().Name);
+            throw after.Exception;
+        }
+
         return response;
+    }
+
+    private S3Response Run(S3Request request)
+        => Authorize(request) is { } denied
+            ? _processor.Error(request, denied)
+            : _processor.Process(request);
+
+    /// <summary>
+    /// The first <paramref name="length"/> bytes of a successful body, with Content-Length still declaring the full body;
+    /// transports send what there is and then break the connection. Null when there is nothing to cut.
+    /// </summary>
+    private static S3Response? Truncate(S3Request request, S3Response response, long length)
+    {
+        if (response.StatusCode is < 200 or > 299 || request.Method.Equals("HEAD", StringComparison.Ordinal) || response.Body.Length <= length)
+        {
+            return null;
+        }
+
+        var cut = new S3Response
+        {
+            StatusCode = response.StatusCode,
+            Body = response.Body[..(int)length],
+            DeclaredContentLength = response.DeclaredContentLength ?? response.Body.Length,
+            ErrorCode = response.ErrorCode,
+        };
+        foreach (var (name, value) in response.Headers)
+        {
+            cut.Headers[name] = value;
+        }
+
+        return cut;
     }
 
     /// <summary>Expiry first (S3 reports an expired URL before a bad signature), then the signature when strict mode is on.</summary>

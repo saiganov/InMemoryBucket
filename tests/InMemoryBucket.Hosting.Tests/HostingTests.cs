@@ -148,6 +148,26 @@ public sealed class HostingTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task ThrowAfter_and_Truncate_break_the_connection_over_tcp()
+    {
+        _host.Server.Faults.ThrowAfter(r => r.Operation == S3Operation.PutObject, new IOException("lost"), times: 1);
+        var put = await Assert.ThrowsAnyAsync<Exception>(() => _s3.PutObjectAsync(new PutObjectRequest { BucketName = "hosted", Key = "k", ContentBody = "0123456789" }, Ct));
+        Assert.IsNotType<AmazonS3Exception>(put);
+        Assert.Equal(10, _host.Server.GetObject("hosted", "k")!.Size);
+
+        _host.Server.Faults.Truncate(r => r.Operation == S3Operation.GetObject, length: 4, times: 1);
+        using (var cut = await _s3.GetObjectAsync("hosted", "k", Ct))
+        {
+            Assert.Equal(10, cut.ContentLength);
+            await Assert.ThrowsAnyAsync<IOException>(() => new StreamReader(cut.ResponseStream).ReadToEndAsync(Ct));
+        }
+
+        using var whole = await _s3.GetObjectAsync("hosted", "k", Ct);
+        Assert.Equal("0123456789", await new StreamReader(whole.ResponseStream).ReadToEndAsync(Ct));
+        Assert.Equal([true, true, false], _host.Server.Requests.Select(r => r.Faulted));
+    }
+
+    [Fact]
     public async Task Minio_sdk_talks_to_the_port()
     {
         using var minio = new MinioClient()

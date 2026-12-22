@@ -84,6 +84,39 @@ s3.Options.CaptureBodies = true;    // keep bodies too (off by default)
 s3.Reset();                         // drop everything: store, rules, log; recreate the configured buckets
 ```
 
+Error, Throw and Delay act before the operation, so a failed write changes nothing. Two more actions let the operation run and spoil only its response:
+
+```csharp
+// The PUT is stored, but the client gets a transport failure instead of 200: a lost confirmation.
+s3.Faults.ThrowAfter(r => r.Operation == S3Operation.PutObject && r.Key == "backups/manifest.json",
+    new HttpRequestException("connection reset"), times: 1);
+Assert.NotNull(s3.GetObject("backups", "backups/manifest.json"));   // the write happened
+
+// GET answers 200 with the full Content-Length, but the body breaks off after 100 bytes (IOException while reading).
+s3.Faults.Truncate(r => r.Operation == S3Operation.GetObject && r.Key == "backups/manifest.json", length: 100, times: 1);
+// The next GET is whole again: times: 1 used the rule up.
+```
+
+`Truncate` touches only successful responses with a longer body; errors, HEAD and short bodies pass unchanged. Over the Kestrel host the client sees the same things: `Throw` and `ThrowAfter` drop the connection, `Truncate` closes it mid-body.
+
+Rules pick requests with any predicate over the `RecordedRequest`: operation, bucket, key, query parameters, headers. `times` limits how often a rule fires, and `Remaining` shows what is left. The log keeps `Faulted` and the real `StatusCode` (after `ThrowAfter` it is the status the client never got), and the AWS SDK's `InvocationId` and `Attempt` tell retries of one call apart from new calls:
+
+```csharp
+// Fail part 2 of a multipart upload, then check the code aborted that very upload.
+s3.Faults.Throw(r => r.Operation == S3Operation.UploadPart && r.Query.GetValueOrDefault("partNumber") == "2",
+    new HttpRequestException("connection reset"), times: 1);
+// ... run the code under test ...
+var uploadId = s3.Requests.First(r => r.Operation == S3Operation.UploadPart).Query["uploadId"];
+Assert.Contains(s3.Requests, r => r.Operation == S3Operation.AbortMultipartUpload && r.Query["uploadId"] == uploadId);
+
+// With SDK retries on, one call shows up as attempts 1, 2, ... with the same InvocationId.
+var puts = s3.Requests.Where(r => r.Operation == S3Operation.PutObject).ToList();
+Assert.Equal([1, 2], puts.Select(r => r.Attempt));
+Assert.Single(puts.Select(r => r.InvocationId).Distinct());
+```
+
+Rules and the log belong to one server, so tests that run in parallel with a server each do not see each other's faults. Tests that share a server should scope their rules by bucket or key.
+
 ### Memory limit and repeatable responses
 
 ```csharp
@@ -228,7 +261,7 @@ Only what tests use is public; routing, parsing, ETag and checksum helpers, list
 |---|---|---|
 | `InMemoryBucketServer`, `InMemoryBucketOptions` | `InMemoryBucket` | The entry point: create a server, configure it, `CreateHandler()`, `CreateHttpClient()`, `Seed()`, `Reset()`. |
 | `SeedOptions` | `InMemoryBucket` | Content-Type, metadata, tags and LastModified for `Seed()`. |
-| `FaultRules`, `FaultRule`, `FaultAction` (`Error`, `Delay`, `Throw`) | `InMemoryBucket` | Fault injection from tests. |
+| `FaultRules`, `FaultRule`, `FaultAction` (`Error`, `Delay`, `Throw`, `ThrowAfter`, `Truncate`) | `InMemoryBucket` | Fault injection from tests. |
 | `RequestLog`, `RecordedRequest`, `S3Operation` | `InMemoryBucket` | Asserting on what the code under test sent. |
 | `S3Request`, `S3Response` (+ `S3Request.Parse`) | `InMemoryBucket` | `HandleAsync()`: putting the fake behind another transport. |
 | `S3ErrorCode`, `S3Exception` | `InMemoryBucket.Core` | Error codes for fault rules; the exception the store's read methods throw. |

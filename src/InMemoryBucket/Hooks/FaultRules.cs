@@ -13,6 +13,19 @@ public abstract record FaultAction
 
     /// <summary>Throw from the HTTP handler, which the client sees as a transport failure, not an S3 error.</summary>
     public sealed record Throw(Exception Exception) : FaultAction;
+
+    /// <summary>
+    /// Run the operation as usual, so a write is stored, then throw from the HTTP handler instead of answering:
+    /// the client sees a transport failure for a request that actually succeeded, as when a connection drops after S3 committed the write.
+    /// </summary>
+    public sealed record ThrowAfter(Exception Exception) : FaultAction;
+
+    /// <summary>
+    /// Run the operation as usual, then send only the first <see cref="Length"/> bytes of a successful (2xx) response body while
+    /// Content-Length still declares the full length, and break the connection: reading the body fails after that many bytes,
+    /// as when a download is cut off. A body of <see cref="Length"/> bytes or fewer is sent unchanged.
+    /// </summary>
+    public sealed record Truncate(long Length) : FaultAction;
 }
 
 /// <summary>
@@ -28,10 +41,16 @@ public sealed class FaultRule
     /// <param name="action">What happens to a matching request.</param>
     /// <param name="times">How many matching requests the rule fires for; null means every one.</param>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="times"/> is less than 1.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="action"/> is a <see cref="FaultAction.Truncate"/> with a negative length.</exception>
     public FaultRule(Func<RecordedRequest, bool> predicate, FaultAction action, int? times = null)
     {
         ArgumentNullException.ThrowIfNull(predicate);
         ArgumentNullException.ThrowIfNull(action);
+        if (action is FaultAction.Truncate { Length: < 0 })
+        {
+            throw new ArgumentOutOfRangeException(nameof(action), "A truncated body keeps zero or more bytes.");
+        }
+
         if (times is < 1)
         {
             throw new ArgumentOutOfRangeException(nameof(times), "A rule fires at least once.");
@@ -75,7 +94,9 @@ public sealed class FaultRule
 
 /// <summary>
 /// Fault injection. Rules are checked in the order they were added, before the operation touches the store.
-/// A Delay rule waits and lets evaluation continue; the first Error or Throw rule ends it.
+/// A Delay rule waits and lets evaluation continue; the first rule with any other action ends it. Error and Throw answer
+/// instead of the store, so nothing changes; ThrowAfter and Truncate let the operation run and then spoil its response.
+/// Each server has its own rules, so tests that run in parallel against separate servers do not see each other's faults.
 /// </summary>
 public sealed class FaultRules
 {
@@ -118,6 +139,20 @@ public sealed class FaultRules
     /// <summary>Throw <paramref name="exception"/> from the handler for matching requests, every one or the first <paramref name="times"/>: a connection reset, a timeout, anything the SDK treats as a transport failure.</summary>
     public FaultRule Throw(Func<RecordedRequest, bool> predicate, Exception exception, int? times = null)
         => Add(new FaultRule(predicate, new FaultAction.Throw(exception), times));
+
+    /// <summary>
+    /// Let matching requests run, so writes are stored, then throw <paramref name="exception"/> from the handler instead of answering,
+    /// every one or the first <paramref name="times"/>: the client loses the confirmation of a write that happened.
+    /// </summary>
+    public FaultRule ThrowAfter(Func<RecordedRequest, bool> predicate, Exception exception, int? times = null)
+        => Add(new FaultRule(predicate, new FaultAction.ThrowAfter(exception), times));
+
+    /// <summary>
+    /// Cut the body of matching successful responses after <paramref name="length"/> bytes while Content-Length keeps the full length,
+    /// every one or the first <paramref name="times"/>: reading the body fails part way, as with a dropped download.
+    /// </summary>
+    public FaultRule Truncate(Func<RecordedRequest, bool> predicate, long length, int? times = null)
+        => Add(new FaultRule(predicate, new FaultAction.Truncate(length), times));
 
     /// <summary>Removes a rule.</summary>
     /// <param name="rule">A rule returned by one of the add methods.</param>
