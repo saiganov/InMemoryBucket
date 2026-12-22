@@ -162,9 +162,17 @@ public sealed class HostingTests : IAsyncLifetime
             await Assert.ThrowsAnyAsync<IOException>(() => new StreamReader(cut.ResponseStream).ReadToEndAsync(Ct));
         }
 
+        // Nothing of the body at all: the headers still arrive, then the connection closes.
+        _host.Server.Faults.Truncate(r => r.Operation == S3Operation.GetObject, length: 0, times: 1);
+        using (var empty = await _s3.GetObjectAsync("hosted", "k", Ct))
+        {
+            Assert.Equal(10, empty.ContentLength);
+            await Assert.ThrowsAnyAsync<IOException>(() => new StreamReader(empty.ResponseStream).ReadToEndAsync(Ct));
+        }
+
         using var whole = await _s3.GetObjectAsync("hosted", "k", Ct);
         Assert.Equal("0123456789", await new StreamReader(whole.ResponseStream).ReadToEndAsync(Ct));
-        Assert.Equal([true, true, false], _host.Server.Requests.Select(r => r.Faulted));
+        Assert.Equal([true, true, true, false], _host.Server.Requests.Select(r => r.Faulted));
     }
 
     [Fact]

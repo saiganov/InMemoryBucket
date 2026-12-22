@@ -94,8 +94,10 @@ public sealed class FaultRule
 
 /// <summary>
 /// Fault injection. Rules are checked in the order they were added, before the operation touches the store.
-/// A Delay rule waits and lets evaluation continue; the first rule with any other action ends it. Error and Throw answer
-/// instead of the store, so nothing changes; ThrowAfter and Truncate let the operation run and then spoil its response.
+/// A Delay rule waits and lets evaluation continue; the first Error, Throw or ThrowAfter rule ends it. Error and Throw answer
+/// instead of the store, so nothing changes; ThrowAfter lets the operation run and then throws instead of answering.
+/// Truncate rules do not end evaluation: after the operation the first matching one cuts the body, and it uses up a firing
+/// only when there was a body to cut (not for errors, HEAD or a body no longer than the rule's length).
 /// Each server has its own rules, so tests that run in parallel against separate servers do not see each other's faults.
 /// </summary>
 public sealed class FaultRules
@@ -149,7 +151,8 @@ public sealed class FaultRules
 
     /// <summary>
     /// Cut the body of matching successful responses after <paramref name="length"/> bytes while Content-Length keeps the full length,
-    /// every one or the first <paramref name="times"/>: reading the body fails part way, as with a dropped download.
+    /// every one or the first <paramref name="times"/> that have a longer body: reading the body fails part way, as with a dropped download.
+    /// Responses it leaves alone (errors, HEAD, short bodies) do not count against <paramref name="times"/>, and later rules still apply.
     /// </summary>
     public FaultRule Truncate(Func<RecordedRequest, bool> predicate, long length, int? times = null)
         => Add(new FaultRule(predicate, new FaultAction.Truncate(length), times));
@@ -180,8 +183,12 @@ public sealed class FaultRules
         }
     }
 
-    /// <summary>Applies matching rules: awaits delays, returns the terminal action if any.</summary>
-    internal async ValueTask<FaultAction?> ApplyAsync(RecordedRequest request, TimeProvider clock, CancellationToken cancellationToken)
+    /// <summary>
+    /// Applies matching rules: awaits delays, returns the terminal action if any. Matching Truncate rules are not terminal and
+    /// are not used up here: they come back in <paramref name="truncates"/>, in order, for the pipeline to fire once it knows
+    /// the response has a body to cut.
+    /// </summary>
+    internal async ValueTask<FaultAction?> ApplyAsync(RecordedRequest request, TimeProvider clock, Action<FaultRule> truncates, CancellationToken cancellationToken)
     {
         var rules = _rules;
         if (rules.Count == 0)
@@ -191,6 +198,16 @@ public sealed class FaultRules
 
         foreach (var rule in rules)
         {
+            if (rule.Action is FaultAction.Truncate)
+            {
+                if (rule.Remaining != 0 && rule.Predicate(request))
+                {
+                    truncates(rule);
+                }
+
+                continue;
+            }
+
             if (!rule.TryFire(request))
             {
                 continue;

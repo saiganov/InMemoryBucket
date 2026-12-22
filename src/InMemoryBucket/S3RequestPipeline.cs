@@ -47,7 +47,8 @@ internal sealed class S3RequestPipeline
         FaultAction? fault;
         try
         {
-            fault = await _faults.ApplyAsync(record, _options.TimeProvider, cancellationToken).ConfigureAwait(false);
+            List<FaultRule>? truncates = null;
+            fault = await _faults.ApplyAsync(record, _options.TimeProvider, rule => (truncates ??= []).Add(rule), cancellationToken).ConfigureAwait(false);
             switch (fault)
             {
                 case FaultAction.Throw t:
@@ -63,7 +64,7 @@ internal sealed class S3RequestPipeline
 
                 default:
                     response = Run(request);
-                    if (fault is FaultAction.Truncate truncate && Truncate(request, response, truncate.Length) is { } cut)
+                    if (fault is null && truncates is not null && TryTruncate(request, record, response, truncates) is { } cut)
                     {
                         record.Faulted = true;
                         response = cut;
@@ -95,6 +96,20 @@ internal sealed class S3RequestPipeline
         => Authorize(request) is { } denied
             ? _processor.Error(request, denied)
             : _processor.Process(request);
+
+    /// <summary>The response cut by the first Truncate rule that still fires and has something to cut; null when none does.</summary>
+    private static S3Response? TryTruncate(S3Request request, RecordedRequest record, S3Response response, List<FaultRule> rules)
+    {
+        foreach (var rule in rules)
+        {
+            if (Truncate(request, response, ((FaultAction.Truncate)rule.Action).Length) is { } cut && rule.TryFire(record))
+            {
+                return cut;
+            }
+        }
+
+        return null;
+    }
 
     /// <summary>
     /// The first <paramref name="length"/> bytes of a successful body, with Content-Length still declaring the full body;

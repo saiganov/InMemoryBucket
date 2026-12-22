@@ -118,8 +118,14 @@ internal sealed class InMemoryBucketMiddleware
             await response.Body.WriteAsync(s3Response.Body, context.RequestAborted).ConfigureAwait(false);
         }
 
-        // A body cut short by a Truncate fault rule needs nothing more: Kestrel sends what there is and, seeing fewer bytes
-        // than Content-Length, closes the connection mid-body.
+        if (bodyAllowed && s3Response.DeclaredContentLength > s3Response.Body.Length)
+        {
+            // A body cut short by a Truncate fault rule: make sure the headers go out even when no byte of the body does
+            // (an unstarted response with too few bytes becomes a 500). Kestrel then sees fewer bytes than Content-Length
+            // and closes the connection mid-body.
+            await response.StartAsync(context.RequestAborted).ConfigureAwait(false);
+            await response.Body.FlushAsync(context.RequestAborted).ConfigureAwait(false);
+        }
     }
 }
 

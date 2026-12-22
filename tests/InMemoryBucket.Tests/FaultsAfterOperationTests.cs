@@ -158,18 +158,47 @@ public sealed class FaultsAfterOperationTests : IDisposable
     }
 
     [Fact]
-    public async Task Truncate_leaves_errors_heads_and_short_bodies_alone()
+    public async Task Truncate_leaves_errors_heads_and_short_bodies_alone_without_using_up_a_firing()
     {
         _server.Seed("backups", "small", "tiny");
-        var rule = _server.Faults.Truncate(r => true, length: 10);
+        _server.Seed("backups", "large", new string('x', 100));
+        var rule = _server.Faults.Truncate(r => r.Operation is S3Operation.GetObject or S3Operation.HeadObject, length: 10, times: 1);
 
         await Assert.ThrowsAnyAsync<AmazonS3Exception>(() => _s3.GetObjectAsync("backups", "missing", Ct));
-        var head = await _s3.GetObjectMetadataAsync("backups", "small", Ct);
-        Assert.Equal(4, head.ContentLength);
+        var head = await _s3.GetObjectMetadataAsync("backups", "large", Ct);
+        Assert.Equal(100, head.ContentLength);
         Assert.Equal("tiny", await ReadAsync(_s3, "small"));
 
         Assert.All(_server.Requests, r => Assert.False(r.Faulted));
-        Assert.Null(rule.Remaining);
+        Assert.Equal(1, rule.Remaining);
+
+        await Assert.ThrowsAnyAsync<IOException>(() => ReadAsync(_s3, "large"));
+        Assert.True(_server.Requests.Last!.Faulted);
+        Assert.Equal(0, rule.Remaining);
+    }
+
+    [Fact]
+    public async Task Truncate_does_not_stop_later_rules_from_applying()
+    {
+        _server.Faults.Truncate(r => true, length: 10);
+        _server.Faults.Once(r => r.Operation == S3Operation.PutObject, S3ErrorCode.SlowDown);
+
+        var error = await Assert.ThrowsAnyAsync<AmazonS3Exception>(() => PutAsync(_s3, "k", "x"));
+
+        Assert.Equal("SlowDown", error.ErrorCode);
+        Assert.Null(_server.GetObject("backups", "k"));
+    }
+
+    [Fact]
+    public async Task Truncate_to_zero_bytes_sends_headers_and_no_body()
+    {
+        _server.Seed("backups", Manifest, "{}");
+        _server.Faults.Truncate(r => r.Operation == S3Operation.GetObject, length: 0, times: 1);
+
+        using var cut = await _s3.GetObjectAsync("backups", Manifest, Ct);
+
+        Assert.Equal(2, cut.ContentLength);
+        await Assert.ThrowsAnyAsync<IOException>(() => new StreamReader(cut.ResponseStream).ReadToEndAsync(Ct));
     }
 
     [Fact]
