@@ -80,6 +80,10 @@ public abstract partial class S3ContractTests : IAsyncLifetime
         {
             // Already gone: the test deleted it itself.
         }
+        catch (AmazonS3Exception e) when (e.ErrorCode == "BucketNotEmpty")
+        {
+            throw new InvalidOperationException($"Cleanup could not empty bucket {bucket}; still there: {await DescribeVersionsAsync(bucket)}", e);
+        }
     }
 
     protected async Task PutAsync(string key, string body, string? contentType = null, Action<PutObjectRequest>? configure = null)

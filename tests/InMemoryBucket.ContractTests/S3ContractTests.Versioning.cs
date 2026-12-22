@@ -93,6 +93,20 @@ public abstract partial class S3ContractTests
         }
     }
 
+    /// <summary>What ListObjectVersions still shows, for a cleanup failure message.</summary>
+    private async Task<string> DescribeVersionsAsync(string bucket)
+    {
+        try
+        {
+            var listed = await S3.ListVersionsAsync(new ListVersionsRequest { BucketName = bucket }, CancellationToken.None);
+            return string.Join(", ", (listed.Versions ?? []).Select(v => $"{v.Key}@{v.VersionId}{(v.IsDeleteMarker == true ? " (marker)" : "")}"));
+        }
+        catch (AmazonS3Exception e)
+        {
+            return $"(cannot list versions: {e.ErrorCode})";
+        }
+    }
+
     /// <summary>
     /// Deletes every version and delete marker through ListObjectVersions where the backend has it (MinIO). The fake
     /// answers 501 until it does, and the tests delete what they created by id instead.
