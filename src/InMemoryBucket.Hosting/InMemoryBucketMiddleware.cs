@@ -22,7 +22,19 @@ internal sealed class InMemoryBucketMiddleware
     public async Task InvokeAsync(HttpContext context)
     {
         var s3Request = await ReadAsync(context, _server.Options.Host).ConfigureAwait(false);
-        var s3Response = await _server.HandleAsync(s3Request, context.RequestAborted).ConfigureAwait(false);
+        S3Response s3Response;
+        try
+        {
+            s3Response = await _server.HandleAsync(s3Request, context.RequestAborted).ConfigureAwait(false);
+        }
+        catch (Exception) when (!context.RequestAborted.IsCancellationRequested && !context.Response.HasStarted)
+        {
+            // The in-process handler would throw to the client here (a Throw or ThrowAfter fault rule, MaxTotalBytes);
+            // over TCP the nearest thing is a dropped connection rather than a 500 the SDK would read as an S3 error.
+            context.Abort();
+            return;
+        }
+
         await WriteAsync(context, s3Request, s3Response).ConfigureAwait(false);
     }
 
@@ -104,6 +116,15 @@ internal sealed class InMemoryBucketMiddleware
         if (bodyAllowed && s3Response.Body.Length > 0)
         {
             await response.Body.WriteAsync(s3Response.Body, context.RequestAborted).ConfigureAwait(false);
+        }
+
+        if (bodyAllowed && s3Response.DeclaredContentLength > s3Response.Body.Length)
+        {
+            // A body cut short by a Truncate fault rule: make sure the headers go out even when no byte of the body does
+            // (an unstarted response with too few bytes becomes a 500). Kestrel then sees fewer bytes than Content-Length
+            // and closes the connection mid-body.
+            await response.StartAsync(context.RequestAborted).ConfigureAwait(false);
+            await response.Body.FlushAsync(context.RequestAborted).ConfigureAwait(false);
         }
     }
 }

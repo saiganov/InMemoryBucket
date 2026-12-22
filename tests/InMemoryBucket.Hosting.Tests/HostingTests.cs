@@ -148,6 +148,38 @@ public sealed class HostingTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task ThrowAfter_and_Truncate_break_the_connection_over_tcp()
+    {
+        // No limit on the rule: when a reused connection drops before the response, HttpClient itself may send the PUT
+        // once more (it does with newer AWSSDK.S3, whose content can be re-sent), and that copy must fail too.
+        var lost = _host.Server.Faults.ThrowAfter(r => r.Operation == S3Operation.PutObject, new IOException("lost"));
+        var put = await Assert.ThrowsAnyAsync<Exception>(() => _s3.PutObjectAsync(new PutObjectRequest { BucketName = "hosted", Key = "k", ContentBody = "0123456789" }, Ct));
+        _host.Server.Faults.Remove(lost);
+        Assert.IsNotType<AmazonS3Exception>(put);
+        Assert.Equal(10, _host.Server.GetObject("hosted", "k")!.Size);
+        Assert.All(_host.Server.Requests, r => Assert.True(r.Faulted && r.StatusCode == 200));
+
+        _host.Server.Faults.Truncate(r => r.Operation == S3Operation.GetObject, length: 4, times: 1);
+        using (var cut = await _s3.GetObjectAsync("hosted", "k", Ct))
+        {
+            Assert.Equal(10, cut.ContentLength);
+            await Assert.ThrowsAnyAsync<IOException>(() => new StreamReader(cut.ResponseStream).ReadToEndAsync(Ct));
+        }
+
+        // Nothing of the body at all: the headers still arrive, then the connection closes.
+        _host.Server.Faults.Truncate(r => r.Operation == S3Operation.GetObject, length: 0, times: 1);
+        using (var empty = await _s3.GetObjectAsync("hosted", "k", Ct))
+        {
+            Assert.Equal(10, empty.ContentLength);
+            await Assert.ThrowsAnyAsync<IOException>(() => new StreamReader(empty.ResponseStream).ReadToEndAsync(Ct));
+        }
+
+        using var whole = await _s3.GetObjectAsync("hosted", "k", Ct);
+        Assert.Equal("0123456789", await new StreamReader(whole.ResponseStream).ReadToEndAsync(Ct));
+        Assert.Equal([true, true, false], _host.Server.Requests.Where(r => r.Operation == S3Operation.GetObject).Select(r => r.Faulted));
+    }
+
+    [Fact]
     public async Task Minio_sdk_talks_to_the_port()
     {
         using var minio = new MinioClient()

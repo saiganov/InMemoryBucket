@@ -78,7 +78,10 @@ internal sealed class InMemoryBucketHandler : HttpMessageHandler
         var response = new HttpResponseMessage((HttpStatusCode)s3Response.StatusCode)
         {
             RequestMessage = request,
-            Content = new MemoryContent(s3Response.Body, s3Response.DeclaredContentLength),
+            Content = new MemoryContent(
+                s3Response.Body,
+                s3Response.DeclaredContentLength,
+                truncated: s3Response.DeclaredContentLength > s3Response.Body.Length && request.Method != HttpMethod.Head),
         };
 
         foreach (var (name, value) in s3Response.Headers)
@@ -96,41 +99,131 @@ internal sealed class InMemoryBucketHandler : HttpMessageHandler
         return response;
     }
 
-    /// <summary>Serves a <see cref="ReadOnlyMemory{T}"/> without copying and can declare a different Content-Length (HEAD).</summary>
+    /// <summary>
+    /// Serves a <see cref="ReadOnlyMemory{T}"/> without copying and can declare a different Content-Length (HEAD). A truncated
+    /// content declares the full length, yields the bytes it has and then fails the read the way HttpClient does when the
+    /// server closes the connection early.
+    /// </summary>
     private sealed class MemoryContent : HttpContent
     {
         private readonly ReadOnlyMemory<byte> _data;
         private readonly long _declaredLength;
+        private readonly bool _truncated;
 
-        public MemoryContent(ReadOnlyMemory<byte> data, long? declaredLength)
+        public MemoryContent(ReadOnlyMemory<byte> data, long? declaredLength, bool truncated)
         {
             _data = data;
             _declaredLength = declaredLength ?? data.Length;
+            _truncated = truncated;
             Headers.ContentLength = _declaredLength;
         }
 
-        protected override Task SerializeToStreamAsync(Stream stream, TransportContext? context)
-            => stream.WriteAsync(_data).AsTask();
+        protected override async Task SerializeToStreamAsync(Stream stream, TransportContext? context)
+            => await SerializeToStreamAsync(stream, context, CancellationToken.None).ConfigureAwait(false);
 
-        protected override Task SerializeToStreamAsync(Stream stream, TransportContext? context, CancellationToken cancellationToken)
-            => stream.WriteAsync(_data, cancellationToken).AsTask();
+        protected override async Task SerializeToStreamAsync(Stream stream, TransportContext? context, CancellationToken cancellationToken)
+        {
+            await stream.WriteAsync(_data, cancellationToken).ConfigureAwait(false);
+            ThrowIfTruncated();
+        }
 
         // The MinIO SDK reads responses synchronously; HttpContent throws unless these are overridden.
         protected override void SerializeToStream(Stream stream, TransportContext? context, CancellationToken cancellationToken)
-            => stream.Write(_data.Span);
+        {
+            stream.Write(_data.Span);
+            ThrowIfTruncated();
+        }
 
         protected override Task<Stream> CreateContentReadStreamAsync()
             => Task.FromResult(CreateContentReadStream(CancellationToken.None));
 
         protected override Stream CreateContentReadStream(CancellationToken cancellationToken)
-            => System.Runtime.InteropServices.MemoryMarshal.TryGetArray(_data, out var segment)
+        {
+            var stream = System.Runtime.InteropServices.MemoryMarshal.TryGetArray(_data, out var segment)
                 ? new MemoryStream(segment.Array!, segment.Offset, segment.Count, writable: false)
                 : new MemoryStream(_data.ToArray(), writable: false);
+            return _truncated ? new TruncatedStream(stream, _declaredLength) : stream;
+        }
 
         protected override bool TryComputeLength(out long length)
         {
             length = _declaredLength;
             return true;
+        }
+
+        private void ThrowIfTruncated()
+        {
+            if (_truncated)
+            {
+                throw TruncatedStream.Ended(_data.Length, _declaredLength);
+            }
+        }
+    }
+
+    /// <summary>Reads what the inner stream has, then throws instead of reporting the end, like a connection closed mid-body.</summary>
+    private sealed class TruncatedStream : Stream
+    {
+        private readonly MemoryStream _inner;
+        private readonly long _declaredLength;
+
+        public TruncatedStream(MemoryStream inner, long declaredLength)
+        {
+            _inner = inner;
+            _declaredLength = declaredLength;
+        }
+
+        public override bool CanRead => true;
+
+        public override bool CanSeek => false;
+
+        public override bool CanWrite => false;
+
+        public override long Length => throw new NotSupportedException();
+
+        public override long Position
+        {
+            get => _inner.Position;
+            set => throw new NotSupportedException();
+        }
+
+        public static HttpIOException Ended(long received, long declared)
+            => new(HttpRequestError.ResponseEnded, $"The response ended prematurely, with at least {declared - received} additional bytes expected.");
+
+        public override int Read(byte[] buffer, int offset, int count) => Read(buffer.AsSpan(offset, count));
+
+        public override int Read(Span<byte> buffer)
+        {
+            var read = _inner.Read(buffer);
+            return read > 0 || buffer.IsEmpty ? read : throw Ended(_inner.Length, _declaredLength);
+        }
+
+        public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken)
+            => ReadAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
+
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return ValueTask.FromResult(Read(buffer.Span));
+        }
+
+        public override void Flush()
+        {
+        }
+
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+
+        public override void SetLength(long value) => throw new NotSupportedException();
+
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                _inner.Dispose();
+            }
+
+            base.Dispose(disposing);
         }
     }
 }

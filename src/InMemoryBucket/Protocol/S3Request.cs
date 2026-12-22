@@ -93,7 +93,11 @@ public sealed class S3Response
     /// <summary>The response body; empty for HEAD and most write operations.</summary>
     public ReadOnlyMemory<byte> Body { get; init; }
 
-    /// <summary>Content-Length to report when <see cref="Body"/> is intentionally empty, as in a HEAD response.</summary>
+    /// <summary>
+    /// Content-Length to report when it differs from <see cref="Body"/>: an intentionally empty body, as in a HEAD response, or a body
+    /// cut short by a <see cref="Hooks.FaultAction.Truncate"/> rule. For anything but HEAD, a transport that gets a shorter body sends
+    /// what there is and then breaks the connection, as a dropped download would.
+    /// </summary>
     public long? DeclaredContentLength { get; init; }
 
     /// <summary>S3 error code when this is an error response, for the request log.</summary>

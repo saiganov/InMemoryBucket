@@ -20,6 +20,8 @@ public sealed class RecordedRequest
         Timestamp = timestamp;
         Body = body;
         ContentLength = request.Body.Length;
+        InvocationId = request.Header("amz-sdk-invocation-id");
+        Attempt = ParseAttempt(request.Header("amz-sdk-request"));
     }
 
     /// <summary>The S3 operation the request was routed to.</summary>
@@ -49,10 +51,25 @@ public sealed class RecordedRequest
     /// <summary>Decoded body length, even when <see cref="Body"/> is not captured.</summary>
     public long ContentLength { get; }
 
+    /// <summary>
+    /// The AWS SDK's id for one logical call (<c>amz-sdk-invocation-id</c>), the same on every retry of that call; null for clients that do not send it.
+    /// </summary>
+    public string? InvocationId { get; }
+
+    /// <summary>
+    /// Which attempt of the call this request is, from 1, as the AWS SDK reports it in <c>amz-sdk-request: attempt=N; max=M</c>;
+    /// null for clients that do not send it. Together with <see cref="InvocationId"/> it tells retries apart from new calls.
+    /// </summary>
+    public int? Attempt { get; }
+
     /// <summary>The decoded body, only when <see cref="InMemoryBucketOptions.CaptureBodies"/> is on.</summary>
     public ReadOnlyMemory<byte>? Body { get; }
 
-    /// <summary>The HTTP status of the response; 0 while the request is still running and for requests the server threw on instead of answering (a <see cref="FaultAction.Throw"/> rule, cancellation, <see cref="InMemoryBucketOptions.MaxTotalBytes"/>).</summary>
+    /// <summary>
+    /// The HTTP status of the response; 0 while the request is still running and for requests the server threw on instead of answering
+    /// (a <see cref="FaultAction.Throw"/> rule, cancellation, <see cref="InMemoryBucketOptions.MaxTotalBytes"/>). After a
+    /// <see cref="FaultAction.ThrowAfter"/> rule it is the status the operation produced, which the client never received.
+    /// </summary>
     public int StatusCode { get; internal set; }
 
     /// <summary>S3 error code of the response, null for a success.</summary>
@@ -61,13 +78,32 @@ public sealed class RecordedRequest
     /// <summary>How long the server took to answer; zero while the request is still running.</summary>
     public TimeSpan Duration { get; internal set; }
 
-    /// <summary>Set when a <see cref="FaultRules"/> rule answered or threw instead of the store.</summary>
+    /// <summary>Set when a <see cref="FaultRules"/> rule answered or threw instead of the store, threw after it, or cut the response body.</summary>
     public bool Faulted { get; internal set; }
 
     /// <summary>The value of a request header, case-insensitive.</summary>
     /// <param name="name">The header name.</param>
     /// <returns>The value, or null when the header is absent.</returns>
     public string? Header(string name) => Headers.TryGetValue(name, out var value) ? value : null;
+
+    private static int? ParseAttempt(string? header)
+    {
+        if (header is null)
+        {
+            return null;
+        }
+
+        foreach (var part in header.Split(';', StringSplitOptions.TrimEntries))
+        {
+            if (part.StartsWith("attempt=", StringComparison.OrdinalIgnoreCase)
+                && int.TryParse(part.AsSpan("attempt=".Length), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var attempt))
+            {
+                return attempt;
+            }
+        }
+
+        return null;
+    }
 
     /// <summary>A one-line summary, for example <c>PutObject PUT /bucket/key -&gt; 200</c>.</summary>
     /// <returns>The summary.</returns>

@@ -22,6 +22,18 @@ InMemoryBucket.Hooks.FaultAction.Throw.Equals(InMemoryBucket.Hooks.FaultAction.T
 InMemoryBucket.Hooks.FaultAction.Throw.Exception.get -> System.Exception!
 InMemoryBucket.Hooks.FaultAction.Throw.Exception.init -> void
 InMemoryBucket.Hooks.FaultAction.Throw.Throw(System.Exception! Exception) -> void
+InMemoryBucket.Hooks.FaultAction.ThrowAfter
+InMemoryBucket.Hooks.FaultAction.ThrowAfter.Deconstruct(out System.Exception! Exception) -> void
+InMemoryBucket.Hooks.FaultAction.ThrowAfter.Equals(InMemoryBucket.Hooks.FaultAction.ThrowAfter? other) -> bool
+InMemoryBucket.Hooks.FaultAction.ThrowAfter.Exception.get -> System.Exception!
+InMemoryBucket.Hooks.FaultAction.ThrowAfter.Exception.init -> void
+InMemoryBucket.Hooks.FaultAction.ThrowAfter.ThrowAfter(System.Exception! Exception) -> void
+InMemoryBucket.Hooks.FaultAction.Truncate
+InMemoryBucket.Hooks.FaultAction.Truncate.Deconstruct(out long Length) -> void
+InMemoryBucket.Hooks.FaultAction.Truncate.Equals(InMemoryBucket.Hooks.FaultAction.Truncate? other) -> bool
+InMemoryBucket.Hooks.FaultAction.Truncate.Length.get -> long
+InMemoryBucket.Hooks.FaultAction.Truncate.Length.init -> void
+InMemoryBucket.Hooks.FaultAction.Truncate.Truncate(long Length) -> void
 InMemoryBucket.Hooks.FaultRule
 InMemoryBucket.Hooks.FaultRule.Action.get -> InMemoryBucket.Hooks.FaultAction!
 InMemoryBucket.Hooks.FaultRule.FaultRule(System.Func<InMemoryBucket.Hooks.RecordedRequest!, bool>! predicate, InMemoryBucket.Hooks.FaultAction! action, int? times = null) -> void
@@ -37,9 +49,12 @@ InMemoryBucket.Hooks.FaultRules.Once(System.Func<InMemoryBucket.Hooks.RecordedRe
 InMemoryBucket.Hooks.FaultRules.Remove(InMemoryBucket.Hooks.FaultRule! rule) -> bool
 InMemoryBucket.Hooks.FaultRules.Rules.get -> System.Collections.Generic.IReadOnlyList<InMemoryBucket.Hooks.FaultRule!>!
 InMemoryBucket.Hooks.FaultRules.Throw(System.Func<InMemoryBucket.Hooks.RecordedRequest!, bool>! predicate, System.Exception! exception, int? times = null) -> InMemoryBucket.Hooks.FaultRule!
+InMemoryBucket.Hooks.FaultRules.ThrowAfter(System.Func<InMemoryBucket.Hooks.RecordedRequest!, bool>! predicate, System.Exception! exception, int? times = null) -> InMemoryBucket.Hooks.FaultRule!
 InMemoryBucket.Hooks.FaultRules.Times(int count, System.Func<InMemoryBucket.Hooks.RecordedRequest!, bool>! predicate, InMemoryBucket.Core.S3ErrorCode! code, string? message = null) -> InMemoryBucket.Hooks.FaultRule!
+InMemoryBucket.Hooks.FaultRules.Truncate(System.Func<InMemoryBucket.Hooks.RecordedRequest!, bool>! predicate, long length, int? times = null) -> InMemoryBucket.Hooks.FaultRule!
 InMemoryBucket.Hooks.RecordedRequest
 InMemoryBucket.Hooks.RecordedRequest.AccessKey.get -> string?
+InMemoryBucket.Hooks.RecordedRequest.Attempt.get -> int?
 InMemoryBucket.Hooks.RecordedRequest.Body.get -> System.ReadOnlyMemory<byte>?
 InMemoryBucket.Hooks.RecordedRequest.Bucket.get -> string?
 InMemoryBucket.Hooks.RecordedRequest.ContentLength.get -> long
@@ -48,6 +63,7 @@ InMemoryBucket.Hooks.RecordedRequest.ErrorCode.get -> string?
 InMemoryBucket.Hooks.RecordedRequest.Faulted.get -> bool
 InMemoryBucket.Hooks.RecordedRequest.Header(string! name) -> string?
 InMemoryBucket.Hooks.RecordedRequest.Headers.get -> System.Collections.Generic.IReadOnlyDictionary<string!, string!>!
+InMemoryBucket.Hooks.RecordedRequest.InvocationId.get -> string?
 InMemoryBucket.Hooks.RecordedRequest.Key.get -> string?
 InMemoryBucket.Hooks.RecordedRequest.Method.get -> string!
 InMemoryBucket.Hooks.RecordedRequest.Operation.get -> InMemoryBucket.Protocol.S3Operation
@@ -133,9 +149,9 @@ InMemoryBucket.Protocol.S3Operation.HeadBucket = 3 -> InMemoryBucket.Protocol.S3
 InMemoryBucket.Protocol.S3Operation.HeadObject = 14 -> InMemoryBucket.Protocol.S3Operation
 InMemoryBucket.Protocol.S3Operation.ListBuckets = 1 -> InMemoryBucket.Protocol.S3Operation
 InMemoryBucket.Protocol.S3Operation.ListMultipartUploads = 9 -> InMemoryBucket.Protocol.S3Operation
+InMemoryBucket.Protocol.S3Operation.ListObjectVersions = 27 -> InMemoryBucket.Protocol.S3Operation
 InMemoryBucket.Protocol.S3Operation.ListObjects = 7 -> InMemoryBucket.Protocol.S3Operation
 InMemoryBucket.Protocol.S3Operation.ListObjectsV2 = 8 -> InMemoryBucket.Protocol.S3Operation
-InMemoryBucket.Protocol.S3Operation.ListObjectVersions = 27 -> InMemoryBucket.Protocol.S3Operation
 InMemoryBucket.Protocol.S3Operation.ListParts = 21 -> InMemoryBucket.Protocol.S3Operation
 InMemoryBucket.Protocol.S3Operation.PutBucketVersioning = 26 -> InMemoryBucket.Protocol.S3Operation
 InMemoryBucket.Protocol.S3Operation.PutObject = 11 -> InMemoryBucket.Protocol.S3Operation
@@ -206,17 +222,31 @@ override InMemoryBucket.Hooks.FaultAction.Throw.<Clone>$() -> InMemoryBucket.Hoo
 override InMemoryBucket.Hooks.FaultAction.Throw.Equals(object? obj) -> bool
 override InMemoryBucket.Hooks.FaultAction.Throw.GetHashCode() -> int
 override InMemoryBucket.Hooks.FaultAction.Throw.ToString() -> string!
+override InMemoryBucket.Hooks.FaultAction.ThrowAfter.<Clone>$() -> InMemoryBucket.Hooks.FaultAction.ThrowAfter!
+override InMemoryBucket.Hooks.FaultAction.ThrowAfter.Equals(object? obj) -> bool
+override InMemoryBucket.Hooks.FaultAction.ThrowAfter.GetHashCode() -> int
+override InMemoryBucket.Hooks.FaultAction.ThrowAfter.ToString() -> string!
 override InMemoryBucket.Hooks.FaultAction.ToString() -> string!
+override InMemoryBucket.Hooks.FaultAction.Truncate.<Clone>$() -> InMemoryBucket.Hooks.FaultAction.Truncate!
+override InMemoryBucket.Hooks.FaultAction.Truncate.Equals(object? obj) -> bool
+override InMemoryBucket.Hooks.FaultAction.Truncate.GetHashCode() -> int
+override InMemoryBucket.Hooks.FaultAction.Truncate.ToString() -> string!
 override InMemoryBucket.Hooks.RecordedRequest.ToString() -> string!
 override sealed InMemoryBucket.Hooks.FaultAction.Delay.Equals(InMemoryBucket.Hooks.FaultAction? other) -> bool
 override sealed InMemoryBucket.Hooks.FaultAction.Error.Equals(InMemoryBucket.Hooks.FaultAction? other) -> bool
 override sealed InMemoryBucket.Hooks.FaultAction.Throw.Equals(InMemoryBucket.Hooks.FaultAction? other) -> bool
+override sealed InMemoryBucket.Hooks.FaultAction.ThrowAfter.Equals(InMemoryBucket.Hooks.FaultAction? other) -> bool
+override sealed InMemoryBucket.Hooks.FaultAction.Truncate.Equals(InMemoryBucket.Hooks.FaultAction? other) -> bool
 static InMemoryBucket.Hooks.FaultAction.Delay.operator !=(InMemoryBucket.Hooks.FaultAction.Delay? left, InMemoryBucket.Hooks.FaultAction.Delay? right) -> bool
 static InMemoryBucket.Hooks.FaultAction.Delay.operator ==(InMemoryBucket.Hooks.FaultAction.Delay? left, InMemoryBucket.Hooks.FaultAction.Delay? right) -> bool
 static InMemoryBucket.Hooks.FaultAction.Error.operator !=(InMemoryBucket.Hooks.FaultAction.Error? left, InMemoryBucket.Hooks.FaultAction.Error? right) -> bool
 static InMemoryBucket.Hooks.FaultAction.Error.operator ==(InMemoryBucket.Hooks.FaultAction.Error? left, InMemoryBucket.Hooks.FaultAction.Error? right) -> bool
 static InMemoryBucket.Hooks.FaultAction.Throw.operator !=(InMemoryBucket.Hooks.FaultAction.Throw? left, InMemoryBucket.Hooks.FaultAction.Throw? right) -> bool
 static InMemoryBucket.Hooks.FaultAction.Throw.operator ==(InMemoryBucket.Hooks.FaultAction.Throw? left, InMemoryBucket.Hooks.FaultAction.Throw? right) -> bool
+static InMemoryBucket.Hooks.FaultAction.ThrowAfter.operator !=(InMemoryBucket.Hooks.FaultAction.ThrowAfter? left, InMemoryBucket.Hooks.FaultAction.ThrowAfter? right) -> bool
+static InMemoryBucket.Hooks.FaultAction.ThrowAfter.operator ==(InMemoryBucket.Hooks.FaultAction.ThrowAfter? left, InMemoryBucket.Hooks.FaultAction.ThrowAfter? right) -> bool
+static InMemoryBucket.Hooks.FaultAction.Truncate.operator !=(InMemoryBucket.Hooks.FaultAction.Truncate? left, InMemoryBucket.Hooks.FaultAction.Truncate? right) -> bool
+static InMemoryBucket.Hooks.FaultAction.Truncate.operator ==(InMemoryBucket.Hooks.FaultAction.Truncate? left, InMemoryBucket.Hooks.FaultAction.Truncate? right) -> bool
 static InMemoryBucket.Hooks.FaultAction.operator !=(InMemoryBucket.Hooks.FaultAction? left, InMemoryBucket.Hooks.FaultAction? right) -> bool
 static InMemoryBucket.Hooks.FaultAction.operator ==(InMemoryBucket.Hooks.FaultAction? left, InMemoryBucket.Hooks.FaultAction? right) -> bool
 static InMemoryBucket.Protocol.S3Request.Parse(string! method, string! host, string! rawPath, string! rawQuery, System.Collections.Generic.Dictionary<string!, string!>! headers, byte[]! body, string! serverHost) -> InMemoryBucket.Protocol.S3Request!
