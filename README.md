@@ -97,7 +97,7 @@ s3.Faults.Truncate(r => r.Operation == S3Operation.GetObject && r.Key == "backup
 // The next GET is whole again: times: 1 used the rule up.
 ```
 
-`Truncate` touches only successful responses with a longer body; errors, HEAD and short bodies pass unchanged, do not count against `times` and do not stop later rules. Over the Kestrel host the client sees the same things: `Throw` and `ThrowAfter` drop the connection, `Truncate` closes it mid-body.
+`Truncate` touches only successful responses with a longer body; errors, HEAD and short bodies pass unchanged, do not count against `times` and do not stop later rules. Over the Kestrel host the client sees the same things: `Throw` and `ThrowAfter` drop the connection, `Truncate` closes it mid-body. A connection dropped before the response on a reused connection can make HttpClient send the request once more by itself (newer AWSSDK.S3 versions allow it), so over TCP give such a rule no `times` limit and remove it afterwards, or count on two log entries.
 
 Rules pick requests with any predicate over the `RecordedRequest`: operation, bucket, key, query parameters, headers. `times` limits how often a rule fires, and `Remaining` shows what is left. The log keeps `Faulted` and the real `StatusCode` (after `ThrowAfter` it is the status the client never got), and the AWS SDK's `InvocationId` and `Attempt` tell retries of one call apart from new calls:
 
