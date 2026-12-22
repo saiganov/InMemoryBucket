@@ -183,11 +183,18 @@ public sealed class Bucket
     /// DeleteObject. Without a version id it removes the object in an unversioned bucket, adds a delete marker in a versioned
     /// one, and replaces the <c>null</c> version with a <c>null</c> delete marker in a suspended one. With a version id it
     /// removes exactly that version, object or marker, and nothing else; an unknown id removes nothing, as on S3.
+    /// <paramref name="ifMatch"/> makes it a conditional delete: it is checked against the key's current version under the
+    /// same lock that removes it, so a write that lands first is never deleted by a request that saw the old ETag.
     /// </summary>
-    internal DeleteOutcome Delete(string key, string? versionId = null)
+    internal DeleteOutcome Delete(string key, string? versionId = null, string? ifMatch = null)
     {
         lock (_gate)
         {
+            if (ifMatch is not null)
+            {
+                CheckDeleteCondition(key, ifMatch.Trim());
+            }
+
             var versions = _state.Versions.GetValueOrDefault(key) ?? ImmutableList<ObjectVersion>.Empty;
             if (versionId is not null)
             {
@@ -222,6 +229,20 @@ public sealed class Bucket
                     Publish(key, RemoveNullVersion(versions));
                     return new DeleteOutcome(DeleteMarker: false, VersionId: null, Versioned: false);
             }
+        }
+    }
+
+    /// <summary>
+    /// Call under <c>_gate</c>. S3 evaluates <c>If-Match</c> on a delete against the current version only: a key with no
+    /// versions is 404 NoSuchKey, a key whose current version is a delete marker is 412 (it does not exist, so even
+    /// <c>*</c> fails), and an ETag other than the current object's is 412. <c>*</c> matches any current object.
+    /// </summary>
+    private void CheckDeleteCondition(string key, string ifMatch)
+    {
+        var latest = Latest(key) ?? throw new S3Exception(S3ErrorCode.NoSuchKey, resource: "/" + Name + "/" + key);
+        if (latest.Object is not { } current || (ifMatch != "*" && !ETags.AreEqual(ifMatch, current.ETag)))
+        {
+            throw new S3Exception(S3ErrorCode.PreconditionFailed);
         }
     }
 

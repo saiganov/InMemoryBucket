@@ -1,0 +1,20 @@
+HTTP 200
+Content-Type: application/xml
+Date: Thu, 01 Jan 2026 00:01:00 GMT
+Server: InMemoryBucket
+x-amz-id-2: InMemoryBucket
+x-amz-request-id: 0000000000000001
+
+<?xml version="1.0" encoding="utf-8"?>
+<DeleteResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/">
+  <Error>
+    <Key>key.txt</Key>
+    <Code>PreconditionFailed</Code>
+    <Message>At least one of the pre-conditions you specified did not hold</Message>
+  </Error>
+  <Error>
+    <Key>missing.txt</Key>
+    <Code>NoSuchKey</Code>
+    <Message>The specified key does not exist.</Message>
+  </Error>
+</DeleteResult>

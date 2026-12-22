@@ -54,4 +54,10 @@ public abstract class S3Backend
     /// <c>null</c> delete marker. MinIO omits both headers for the null version, so the SDK reports neither.
     /// </summary>
     public virtual bool ReportsNullVersionId => Flavor != S3Flavor.MinIO;
+
+    /// <summary>
+    /// AWS honours <c>If-Match</c> on DeleteObject and the <c>ETag</c> element of DeleteObjects: 412 for an ETag that is not
+    /// the current version's, 404 for a key with no versions. MinIO ignores both and deletes anyway.
+    /// </summary>
+    public virtual bool EnforcesConditionalDeletes => Flavor != S3Flavor.MinIO;
 }

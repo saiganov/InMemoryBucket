@@ -16,6 +16,8 @@ internal static class S3Headers
         ("x-amz-object-lock-", "Object Lock"),
         ("x-amz-website-redirect-location", "website redirects"),
         ("x-amz-write-offset-bytes", "appending with x-amz-write-offset-bytes"),
+        ("x-amz-if-match-last-modified-time", "conditional deletes by modification time (directory buckets only)"),
+        ("x-amz-if-match-size", "conditional deletes by size (directory buckets only)"),
     ];
 
     private static readonly HashSet<string> Known = new(StringComparer.OrdinalIgnoreCase)

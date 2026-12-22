@@ -101,7 +101,7 @@ internal sealed partial class S3RequestProcessor
     private S3Response DeleteObject(S3Request request)
     {
         var bucket = RequireBucket(request);
-        var outcome = bucket.Delete(request.Key, VersionIdOf(request));
+        var outcome = bucket.Delete(request.Key, VersionIdOf(request), request.Header("If-Match"));
         var response = NoContent();
         if (outcome.DeleteMarker)
         {
@@ -239,7 +239,7 @@ internal sealed partial class S3RequestProcessor
 
         var root = ParseXmlBody(request.Body, "Delete");
         var quiet = string.Equals(ChildValue(root, "Quiet"), "true", StringComparison.OrdinalIgnoreCase);
-        var objects = new List<(string Key, string? VersionId)>();
+        var objects = new List<(string Key, string? VersionId, string? ETag)>();
         foreach (var element in root.Elements().Where(e => e.Name.LocalName == "Object"))
         {
             if (ChildValue(element, "Key") is not { Length: > 0 } key)
@@ -247,7 +247,7 @@ internal sealed partial class S3RequestProcessor
                 throw new S3Exception(S3ErrorCode.MalformedXML);
             }
 
-            objects.Add((key, ChildValue(element, "VersionId")));
+            objects.Add((key, ChildValue(element, "VersionId"), ChildValue(element, "ETag")));
         }
 
         if (objects.Count is 0 or > 1000)
@@ -255,21 +255,26 @@ internal sealed partial class S3RequestProcessor
             throw new S3Exception(S3ErrorCode.MalformedXML);
         }
 
-        // S3 reports a key as deleted whether or not it existed.
+        // S3 reports a key as deleted whether or not it existed. A key with an <ETag> is a conditional delete (as If-Match on
+        // DeleteObject); when its condition fails it is reported in an <Error> element and the other keys go ahead.
         var deleted = new List<(string Key, string? RequestedVersionId, DeleteOutcome Outcome)>(objects.Count);
-        foreach (var (key, versionId) in objects)
+        var errors = new List<(string Key, string? RequestedVersionId, S3Exception Error)>();
+        foreach (var (key, versionId, etag) in objects)
         {
-            deleted.Add((key, versionId, bucket.Delete(key, versionId)));
+            try
+            {
+                deleted.Add((key, versionId, bucket.Delete(key, versionId, etag)));
+            }
+            catch (S3Exception e) when (etag is not null && (e.Code == S3ErrorCode.PreconditionFailed || e.Code == S3ErrorCode.NoSuchKey))
+            {
+                errors.Add((key, versionId, e));
+            }
         }
 
         var body = S3Xml.Document("DeleteResult", w =>
         {
-            if (quiet)
-            {
-                return;
-            }
-
-            foreach (var (key, requestedVersionId, outcome) in deleted)
+            // Quiet mode leaves out the keys that were deleted, never the ones that failed.
+            foreach (var (key, requestedVersionId, outcome) in quiet ? [] : deleted)
             {
                 w.WriteStartElement("Deleted");
                 w.Element("Key", key);
@@ -284,6 +289,20 @@ internal sealed partial class S3RequestProcessor
                     w.Element("DeleteMarkerVersionId", VersionIds.ToWire(outcome.VersionId));
                 }
 
+                w.WriteEndElement();
+            }
+
+            foreach (var (key, requestedVersionId, error) in errors)
+            {
+                w.WriteStartElement("Error");
+                w.Element("Key", key);
+                if (requestedVersionId is not null)
+                {
+                    w.Element("VersionId", requestedVersionId);
+                }
+
+                w.Element("Code", error.Code.Code);
+                w.Element("Message", error.Message);
                 w.WriteEndElement();
             }
         });
