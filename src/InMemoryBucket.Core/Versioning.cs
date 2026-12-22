@@ -17,9 +17,10 @@ public enum BucketVersioning
 
 /// <summary>
 /// One entry of a key's history: an object, or a delete marker when <see cref="Object"/> is null.
-/// A null <see cref="VersionId"/> is the version S3 calls <c>null</c>.
+/// A null <see cref="VersionId"/> is the version S3 calls <c>null</c>. <see cref="Sequence"/> grows with every version the
+/// bucket stores, so it orders the versions of a key the way S3's time-based ids do, newest highest.
 /// </summary>
-internal sealed record ObjectVersion(string Key, string? VersionId, DateTimeOffset LastModified, S3Object? Object)
+internal sealed record ObjectVersion(string Key, string? VersionId, DateTimeOffset LastModified, S3Object? Object, long Sequence)
 {
     public bool IsDeleteMarker => Object is null;
 

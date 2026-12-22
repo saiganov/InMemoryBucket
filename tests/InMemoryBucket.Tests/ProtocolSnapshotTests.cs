@@ -127,7 +127,7 @@ public sealed class ProtocolSnapshotTests
     /// <summary>One request per operation; setup requests before the last one are not snapshotted.</summary>
     private static readonly Dictionary<S3Operation, Func<Client, Task<S3Response>>> Scenarios = new()
     {
-        [S3Operation.Unknown] = c => c.Send("GET", $"/{Bucket}", "versions"),
+        [S3Operation.Unknown] = c => c.Send("GET", $"/{Bucket}", "lifecycle"),
         [S3Operation.ListBuckets] = c => c.Send("GET", "/"),
         [S3Operation.CreateBucket] = c => c.Send("PUT", "/new-bucket"),
         [S3Operation.HeadBucket] = c => c.Send("HEAD", $"/{Bucket}"),
@@ -194,6 +194,13 @@ public sealed class ProtocolSnapshotTests
         },
         [S3Operation.PutBucketVersioning] = c => c.Send("PUT", $"/{Bucket}", "versioning",
             body: "<VersioningConfiguration><Status>Enabled</Status></VersioningConfiguration>", contentMd5: true),
+        [S3Operation.ListObjectVersions] = async c =>
+        {
+            await c.Send("PUT", $"/{Bucket}", "versioning", body: "<VersioningConfiguration><Status>Enabled</Status></VersioningConfiguration>");
+            await c.Send("PUT", $"/{Bucket}/key.txt", body: "second");
+            await c.Send("DELETE", $"/{Bucket}/dir/a.json");
+            return await c.Send("GET", $"/{Bucket}", "versions&max-keys=3");
+        },
     };
 
     /// <summary>Scenarios run on a bucket with versioning enabled; key.txt was written before, so it is the <c>null</c> version.</summary>

@@ -45,6 +45,23 @@ public sealed class InMemoryBucketOptions
     /// </summary>
     public Func<string>? VersionIdGenerator { get; set; }
 
+    /// <summary>
+    /// The most entries one page of ListObjects, ListObjectsV2, ListObjectVersions or ListMultipartUploads holds, whatever
+    /// <c>max-keys</c> (or <c>max-uploads</c>) the client asks for. 1000 by default, S3's own cap, so listings behave as on S3.
+    /// Set it low (2, say) to make a test page through a handful of keys or versions when the code under test does not pass
+    /// <c>MaxKeys</c>: the pages and their markers are the same every run. Must be between 1 and 1000.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">The value is below 1 or above 1000.</exception>
+    public int ListPageLimit
+    {
+        get => _listPageLimit;
+        set => _listPageLimit = value is >= 1 and <= 1000
+            ? value
+            : throw new ArgumentOutOfRangeException(nameof(value), value, "ListPageLimit must be between 1 and 1000.");
+    }
+
+    private int _listPageLimit = 1000;
+
     /// <summary>Verify x-amz-checksum-* and Content-MD5 on uploads and answer BadDigest on mismatch, as S3 does.</summary>
     public bool ValidateChecksums { get; set; } = true;
 

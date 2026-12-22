@@ -162,7 +162,7 @@ internal sealed partial class S3RequestProcessor
         var query = new ListMultipartUploadsQuery(
             Prefix: request.QueryValue("prefix") ?? string.Empty,
             Delimiter: request.QueryValue("delimiter"),
-            MaxUploads: maxUploads,
+            MaxUploads: Math.Clamp(maxUploads, 0, _options.ListPageLimit),
             KeyMarker: request.QueryValue("key-marker"),
             UploadIdMarker: request.QueryValue("upload-id-marker"));
         var urlEncode = string.Equals(request.QueryValue("encoding-type"), "url", StringComparison.OrdinalIgnoreCase);
@@ -178,7 +178,7 @@ internal sealed partial class S3RequestProcessor
             if (result.NextUploadIdMarker is not null) w.Element("NextUploadIdMarker", result.NextUploadIdMarker);
             if (query.Delimiter is not null) w.Element("Delimiter", Enc(query.Delimiter));
             w.Element("Prefix", Enc(query.Prefix));
-            w.Element("MaxUploads", Math.Clamp(query.MaxUploads, 0, 1000));
+            w.Element("MaxUploads", query.MaxUploads);
             w.Element("IsTruncated", result.IsTruncated);
             if (urlEncode) w.Element("EncodingType", "url");
 

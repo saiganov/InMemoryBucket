@@ -64,6 +64,7 @@ internal sealed partial class S3RequestProcessor
                 S3Operation.DeleteObjectTagging => DeleteObjectTagging(request),
                 S3Operation.GetBucketVersioning => GetBucketVersioning(request),
                 S3Operation.PutBucketVersioning => PutBucketVersioning(request),
+                S3Operation.ListObjectVersions => ListObjectVersions(request),
                 _ => throw new S3Exception(
                     S3ErrorCode.NotImplemented,
                     $"InMemoryBucket does not implement {operation} ({request.Method} {request.Resource}{QueryString(request)}).",

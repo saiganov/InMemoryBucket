@@ -123,7 +123,7 @@ internal sealed partial class S3RequestProcessor
             w.Element("Prefix", Enc(query.Prefix));
             w.Element("Marker", marker is null ? string.Empty : Enc(marker));
             if (result.IsTruncated && lastEmitted is not null) w.Element("NextMarker", Enc(lastEmitted));
-            w.Element("MaxKeys", Math.Clamp(query.MaxKeys, 0, 1000));
+            w.Element("MaxKeys", query.MaxKeys);
             if (query.Delimiter is not null) w.Element("Delimiter", Enc(query.Delimiter));
             if (urlEncode) w.Element("EncodingType", "url");
             w.Element("IsTruncated", result.IsTruncated);
@@ -151,7 +151,8 @@ internal sealed partial class S3RequestProcessor
         return Xml(200, body);
     }
 
-    private static int ParseMaxKeys(S3Request request)
+    /// <summary><c>max-keys</c>, capped at <see cref="InMemoryBucketOptions.ListPageLimit"/> (1000, as on S3, unless a test lowers it).</summary>
+    private int ParseMaxKeys(S3Request request)
     {
         var maxKeys = 1000;
         if (request.QueryValue("max-keys") is { } maxKeysText && !int.TryParse(maxKeysText, out maxKeys))
@@ -159,7 +160,7 @@ internal sealed partial class S3RequestProcessor
             throw new S3Exception(S3ErrorCode.InvalidArgument, "Argument max-keys must be an integer between 0 and 2147483647");
         }
 
-        return maxKeys;
+        return Math.Clamp(maxKeys, 0, _options.ListPageLimit);
     }
 
     private S3Response ListObjectsV2(S3Request request)
@@ -186,7 +187,7 @@ internal sealed partial class S3RequestProcessor
             if (query.ContinuationToken is not null) w.Element("ContinuationToken", query.ContinuationToken);
             if (result.NextContinuationToken is not null) w.Element("NextContinuationToken", result.NextContinuationToken);
             w.Element("KeyCount", result.KeyCount);
-            w.Element("MaxKeys", Math.Clamp(query.MaxKeys, 0, 1000));
+            w.Element("MaxKeys", query.MaxKeys);
             if (query.Delimiter is not null) w.Element("Delimiter", Enc(query.Delimiter));
             if (urlEncode) w.Element("EncodingType", "url");
             w.Element("IsTruncated", result.IsTruncated);
