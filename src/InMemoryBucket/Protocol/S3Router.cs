@@ -55,11 +55,15 @@ public enum S3Operation
     PutObjectTagging,
     /// <summary><c>DELETE /bucket/key?tagging</c>: DeleteObjectTagging.</summary>
     DeleteObjectTagging,
+    /// <summary><c>GET /bucket?versioning</c>: GetBucketVersioning.</summary>
+    GetBucketVersioning,
+    /// <summary><c>PUT /bucket?versioning</c>: PutBucketVersioning.</summary>
+    PutBucketVersioning,
 }
 
 /// <summary>
 /// Maps method + path shape + query markers to an S3 operation. Anything with an unhandled sub-resource is <see cref="S3Operation.Unknown"/>
-/// so the caller answers 501 instead of silently treating <c>?versioning</c> as a plain PUT.
+/// so the caller answers 501 instead of silently treating, say, <c>?lifecycle</c> as a plain PUT.
 /// </summary>
 internal static class S3Router
 {
@@ -90,6 +94,16 @@ internal static class S3Router
                 "GET" => S3Operation.GetObjectTagging,
                 "PUT" => S3Operation.PutObjectTagging,
                 "DELETE" => S3Operation.DeleteObjectTagging,
+                _ => S3Operation.Unknown,
+            };
+        }
+
+        if (r.Key.Length == 0 && r.HasQuery("versioning"))
+        {
+            return r.Method switch
+            {
+                "GET" => S3Operation.GetBucketVersioning,
+                "PUT" => S3Operation.PutBucketVersioning,
                 _ => S3Operation.Unknown,
             };
         }

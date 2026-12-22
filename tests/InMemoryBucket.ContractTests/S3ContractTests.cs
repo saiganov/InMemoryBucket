@@ -11,7 +11,7 @@ namespace InMemoryBucket.ContractTests;
 /// The S3 contract InMemoryBucket promises, written against <see cref="IAmazonS3"/> only so the same tests run against
 /// the fake on every PR and against MinIO nightly. Every test gets its own bucket and cleans it up.
 /// </summary>
-public abstract class S3ContractTests : IAsyncLifetime
+public abstract partial class S3ContractTests : IAsyncLifetime
 {
     private static readonly Random Rng = new();
 
@@ -38,6 +38,7 @@ public abstract class S3ContractTests : IAsyncLifetime
 
     public async ValueTask DisposeAsync()
     {
+        await DeleteTrackedVersionsAsync();
         await DeleteBucketRecursivelyAsync(Bucket);
     }
 
@@ -72,11 +73,16 @@ public abstract class S3ContractTests : IAsyncLifetime
             }
             while (page.IsTruncated == true);
 
+            await DeleteListedVersionsAsync(bucket);
             await S3.DeleteBucketAsync(bucket, CancellationToken.None);
         }
         catch (AmazonS3Exception e) when (e.ErrorCode == "NoSuchBucket")
         {
             // Already gone: the test deleted it itself.
+        }
+        catch (AmazonS3Exception e) when (e.ErrorCode == "BucketNotEmpty")
+        {
+            throw new InvalidOperationException($"Cleanup could not empty bucket {bucket}; still there: {await DescribeVersionsAsync(bucket)}", e);
         }
     }
 

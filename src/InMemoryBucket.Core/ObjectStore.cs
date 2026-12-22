@@ -9,21 +9,23 @@ public sealed class ObjectStore
 {
     private readonly TimeProvider _clock;
     private readonly Func<string> _uploadIds;
+    private readonly Func<string>? _versionIds;
     private readonly long? _maxTotalBytes;
 
     // Buckets and the bytes they hold, swapped as one on Clear: a request still holding an old bucket settles with the old
     // budget, and a CreateBucket racing Clear lands in the discarded dictionary instead of a live bucket on a dead budget.
     private volatile Generation _current;
 
-    internal ObjectStore(TimeProvider? clock = null, Func<string>? uploadIds = null, long? maxTotalBytes = null)
+    internal ObjectStore(TimeProvider? clock = null, Func<string>? uploadIds = null, long? maxTotalBytes = null, Func<string>? versionIds = null)
     {
+        _versionIds = versionIds;
         _clock = clock ?? TimeProvider.System;
         _uploadIds = uploadIds ?? (() => Guid.NewGuid().ToString("N"));
         _maxTotalBytes = maxTotalBytes;
         _current = new Generation(new StorageBudget(maxTotalBytes));
     }
 
-    /// <summary>Bytes held right now: the data of every object plus the parts of in-progress multipart uploads.</summary>
+    /// <summary>Bytes held right now: the data of every object version plus the parts of in-progress multipart uploads.</summary>
     public long TotalBytes => _current.Budget.Used;
 
     /// <summary>Buckets in name order, as ListBuckets returns them.</summary>
@@ -34,7 +36,7 @@ public sealed class ObjectStore
     {
         BucketNames.EnsureValid(name);
         var generation = _current;
-        var created = new Bucket(name, _clock.GetUtcNow(), _clock, _uploadIds, generation.Budget);
+        var created = new Bucket(name, _clock.GetUtcNow(), _clock, _uploadIds, generation.Budget, _versionIds);
         bucket = generation.Buckets.GetOrAdd(name, created);
         return ReferenceEquals(bucket, created);
     }

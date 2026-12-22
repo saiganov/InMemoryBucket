@@ -26,6 +26,7 @@ internal sealed partial class S3RequestProcessor
         var response = new S3Response { StatusCode = 200 }.WithHeader("ETag", obj.ETag);
         AddChecksumHeaders(response, request.DeclaredChecksums.IsEmpty ? ChecksumSet.Empty : obj.Checksums, obj.ChecksumType);
         AddEncryptionHeaders(response, obj.Attributes.Encryption);
+        AddVersionHeader(response, bucket, obj);
         return response;
     }
 
@@ -35,7 +36,7 @@ internal sealed partial class S3RequestProcessor
     private S3Response GetObject(S3Request request, bool includeBody)
     {
         var bucket = RequireBucket(request);
-        var obj = bucket.Get(request.Key);
+        var obj = ObjectOf(bucket, request);
 
         CheckPreconditions(request, obj);
 
@@ -57,6 +58,7 @@ internal sealed partial class S3RequestProcessor
         }
 
         CopyHeaders(response, obj, request);
+        AddVersionHeader(response, bucket, obj);
         return response;
     }
 
@@ -99,16 +101,27 @@ internal sealed partial class S3RequestProcessor
     private S3Response DeleteObject(S3Request request)
     {
         var bucket = RequireBucket(request);
-        bucket.Delete(request.Key);
-        return NoContent();
+        var outcome = bucket.Delete(request.Key, VersionIdOf(request));
+        var response = NoContent();
+        if (outcome.DeleteMarker)
+        {
+            response.Headers["x-amz-delete-marker"] = "true";
+        }
+
+        if (outcome.Versioned)
+        {
+            response.Headers["x-amz-version-id"] = VersionIds.ToWire(outcome.VersionId);
+        }
+
+        return response;
     }
 
     private S3Response CopyObject(S3Request request)
     {
         var target = RequireBucket(request);
-        var (sourceBucketName, sourceKey) = ParseCopySource(request.Header("x-amz-copy-source")!);
+        var (sourceBucketName, sourceKey, sourceVersionId) = ParseCopySource(request.Header("x-amz-copy-source")!);
         var sourceBucket = _store.GetBucket(sourceBucketName);
-        var source = sourceBucket.Get(sourceKey);
+        var source = sourceVersionId is null ? sourceBucket.Get(sourceKey) : sourceBucket.GetObjectVersion(sourceKey, sourceVersionId);
 
         CheckPreconditions(
             source,
@@ -120,7 +133,7 @@ internal sealed partial class S3RequestProcessor
 
         var replaceMetadata = string.Equals(request.Header("x-amz-metadata-directive"), "REPLACE", StringComparison.OrdinalIgnoreCase);
         var storageClass = request.Header("x-amz-storage-class");
-        var sameObject = ReferenceEquals(sourceBucket, target) && sourceKey == request.Key;
+        var sameObject = ReferenceEquals(sourceBucket, target) && sourceKey == request.Key && sourceVersionId is null;
         var encryptionChange = request.Header("x-amz-server-side-encryption") is not null;
         if (sameObject && !replaceMetadata && !encryptionChange && (storageClass is null || storageClass == source.Attributes.StorageClass))
         {
@@ -185,16 +198,27 @@ internal sealed partial class S3RequestProcessor
 
         var response = Xml(200, body);
         AddEncryptionHeaders(response, copy.Attributes.Encryption);
+        AddVersionHeader(response, target, copy);
+        AddVersionHeader(response, sourceBucket, source, "x-amz-copy-source-version-id");
         return response;
     }
 
-    /// <summary><c>/bucket/key</c> or <c>bucket/key</c>, URL-encoded, with an optional <c>?versionId=</c> that we accept and ignore.</summary>
-    private static (string Bucket, string Key) ParseCopySource(string header)
+    /// <summary><c>/bucket/key</c> or <c>bucket/key</c>, URL-encoded, with an optional <c>?versionId=</c> naming the source version.</summary>
+    private static (string Bucket, string Key, string? VersionId) ParseCopySource(string header)
     {
         var value = header;
+        string? versionId = null;
         var question = value.IndexOf('?');
         if (question >= 0)
         {
+            foreach (var pair in value[(question + 1)..].Split('&'))
+            {
+                if (pair.StartsWith("versionId=", StringComparison.Ordinal))
+                {
+                    versionId = Uri.UnescapeDataString(pair["versionId=".Length..]);
+                }
+            }
+
             value = value[..question];
         }
 
@@ -205,7 +229,7 @@ internal sealed partial class S3RequestProcessor
             throw new S3Exception(S3ErrorCode.InvalidArgument, "Copy Source must mention the source bucket and key: sourcebucket/sourcekey");
         }
 
-        return (value[..slash], value[(slash + 1)..]);
+        return (value[..slash], value[(slash + 1)..], versionId);
     }
 
     private S3Response DeleteObjects(S3Request request)
@@ -215,7 +239,7 @@ internal sealed partial class S3RequestProcessor
 
         var root = ParseXmlBody(request.Body, "Delete");
         var quiet = string.Equals(ChildValue(root, "Quiet"), "true", StringComparison.OrdinalIgnoreCase);
-        var keys = new List<string>();
+        var objects = new List<(string Key, string? VersionId)>();
         foreach (var element in root.Elements().Where(e => e.Name.LocalName == "Object"))
         {
             if (ChildValue(element, "Key") is not { Length: > 0 } key)
@@ -223,18 +247,19 @@ internal sealed partial class S3RequestProcessor
                 throw new S3Exception(S3ErrorCode.MalformedXML);
             }
 
-            keys.Add(key);
+            objects.Add((key, ChildValue(element, "VersionId")));
         }
 
-        if (keys.Count is 0 or > 1000)
+        if (objects.Count is 0 or > 1000)
         {
             throw new S3Exception(S3ErrorCode.MalformedXML);
         }
 
         // S3 reports a key as deleted whether or not it existed.
-        foreach (var key in keys)
+        var deleted = new List<(string Key, string? RequestedVersionId, DeleteOutcome Outcome)>(objects.Count);
+        foreach (var (key, versionId) in objects)
         {
-            bucket.Delete(key);
+            deleted.Add((key, versionId, bucket.Delete(key, versionId)));
         }
 
         var body = S3Xml.Document("DeleteResult", w =>
@@ -244,10 +269,21 @@ internal sealed partial class S3RequestProcessor
                 return;
             }
 
-            foreach (var key in keys)
+            foreach (var (key, requestedVersionId, outcome) in deleted)
             {
                 w.WriteStartElement("Deleted");
                 w.Element("Key", key);
+                if (requestedVersionId is not null)
+                {
+                    w.Element("VersionId", requestedVersionId);
+                }
+
+                if (outcome.DeleteMarker)
+                {
+                    w.Element("DeleteMarker", true);
+                    w.Element("DeleteMarkerVersionId", VersionIds.ToWire(outcome.VersionId));
+                }
+
                 w.WriteEndElement();
             }
         });

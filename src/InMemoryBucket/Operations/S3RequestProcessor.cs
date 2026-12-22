@@ -62,6 +62,8 @@ internal sealed partial class S3RequestProcessor
                 S3Operation.GetObjectTagging => GetObjectTagging(request),
                 S3Operation.PutObjectTagging => PutObjectTagging(request),
                 S3Operation.DeleteObjectTagging => DeleteObjectTagging(request),
+                S3Operation.GetBucketVersioning => GetBucketVersioning(request),
+                S3Operation.PutBucketVersioning => PutBucketVersioning(request),
                 _ => throw new S3Exception(
                     S3ErrorCode.NotImplemented,
                     $"InMemoryBucket does not implement {operation} ({request.Method} {request.Resource}{QueryString(request)}).",
@@ -105,7 +107,7 @@ internal sealed partial class S3RequestProcessor
         var status = error.Code.HttpStatus;
         if (request.Method == "HEAD" || status == 304)
         {
-            return new S3Response { StatusCode = status, ErrorCode = error.Code.Code };
+            return WithErrorHeaders(new S3Response { StatusCode = status, ErrorCode = error.Code.Code }, error);
         }
 
         var body = S3Xml.Document("Error", w =>
@@ -117,7 +119,33 @@ internal sealed partial class S3RequestProcessor
             w.Element("HostId", HostId);
         }, inS3Namespace: false);
 
-        return new S3Response { StatusCode = status, Body = body, ErrorCode = error.Code.Code }.WithHeader("Content-Type", "application/xml");
+        return WithErrorHeaders(new S3Response { StatusCode = status, Body = body, ErrorCode = error.Code.Code }.WithHeader("Content-Type", "application/xml"), error);
+    }
+
+    private static S3Response WithErrorHeaders(S3Response response, S3Exception error)
+    {
+        foreach (var (name, value) in error.ResponseHeaders ?? new Dictionary<string, string>())
+        {
+            response.Headers[name] = value;
+        }
+
+        return response;
+    }
+
+    /// <summary>The <c>versionId</c> query parameter, or null when the request names no version.</summary>
+    private static string? VersionIdOf(S3Request request) => request.HasQuery("versionId") ? request.QueryValue("versionId") ?? string.Empty : null;
+
+    /// <summary>The object the request names: one version with <c>?versionId=</c>, the current object without.</summary>
+    private static S3Object ObjectOf(Bucket bucket, S3Request request)
+        => VersionIdOf(request) is { } versionId ? bucket.GetObjectVersion(request.Key, versionId) : bucket.Get(request.Key);
+
+    /// <summary><c>x-amz-version-id</c>, which S3 sends for objects in buckets that are or were versioned.</summary>
+    private static void AddVersionHeader(S3Response response, Bucket bucket, S3Object obj, string header = "x-amz-version-id")
+    {
+        if (bucket.Versioning != BucketVersioning.Unversioned || obj.VersionId is not null)
+        {
+            response.Headers[header] = VersionIds.ToWire(obj.VersionId);
+        }
     }
 
     private static S3Response Xml(int status, byte[] body)

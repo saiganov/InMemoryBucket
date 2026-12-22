@@ -13,6 +13,8 @@ public sealed record S3ErrorCode(string Code, int HttpStatus, string DefaultMess
     public static readonly S3ErrorCode NoSuchBucket = new("NoSuchBucket", 404, "The specified bucket does not exist");
     /// <summary><c>NoSuchKey</c>, HTTP 404.</summary>
     public static readonly S3ErrorCode NoSuchKey = new("NoSuchKey", 404, "The specified key does not exist.");
+    /// <summary><c>NoSuchVersion</c>, HTTP 404.</summary>
+    public static readonly S3ErrorCode NoSuchVersion = new("NoSuchVersion", 404, "The specified version does not exist.");
     /// <summary><c>NoSuchUpload</c>, HTTP 404.</summary>
     public static readonly S3ErrorCode NoSuchUpload = new("NoSuchUpload", 404, "The specified multipart upload does not exist. The upload ID might be invalid, or the multipart upload might have been aborted or completed.");
     /// <summary><c>BucketAlreadyOwnedByYou</c>, HTTP 409.</summary>
@@ -98,4 +100,7 @@ public sealed class S3Exception : Exception
 
     /// <summary>The <c>&lt;Resource&gt;</c> of the response, or null.</summary>
     public string? Resource { get; }
+
+    /// <summary>Headers S3 sends along with this error, such as <c>x-amz-delete-marker</c> on a 404 for a deleted key.</summary>
+    internal IReadOnlyDictionary<string, string>? ResponseHeaders { get; init; }
 }

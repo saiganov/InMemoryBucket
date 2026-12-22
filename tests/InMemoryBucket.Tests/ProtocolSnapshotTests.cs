@@ -25,6 +25,8 @@ public sealed class ProtocolSnapshotTests
 
     public static TheoryData<string> ErrorCodes => new(ErrorCodeFields().Select(f => f.Name));
 
+    public static TheoryData<string> VersionedCases => new(VersionedScenarios.Keys);
+
     [Theory]
     [MemberData(nameof(Operations))]
     public async Task Operation_response(string operation)
@@ -73,11 +75,26 @@ public sealed class ProtocolSnapshotTests
         Snapshot.Match("Error.HeadObject.NoSuchKey", Render(response));
     }
 
+    /// <summary>What versioning adds to the wire: version id headers, delete markers, and the errors about them.</summary>
+    [Theory]
+    [MemberData(nameof(VersionedCases))]
+    public async Task Versioned_response(string name)
+    {
+        using var server = NewServer();
+        var client = new Client(server);
+        await client.Send("PUT", $"/{Bucket}", "versioning", body: "<VersioningConfiguration><Status>Enabled</Status></VersioningConfiguration>");
+
+        var response = await VersionedScenarios[name](client);
+
+        Snapshot.Match($"Versioned.{name}", Render(response));
+    }
+
     [Fact]
     public void Every_approved_snapshot_belongs_to_a_test()
     {
         var expected = Enum.GetNames<S3Operation>().Select(n => $"Operation.{n}")
             .Concat(ErrorCodeFields().Select(f => $"Error.{f.Name}"))
+            .Concat(VersionedScenarios.Keys.Select(n => $"Versioned.{n}"))
             .Append("Error.HeadObject.NoSuchKey")
             .Select(n => n + ".verified.txt")
             .Order(StringComparer.Ordinal);
@@ -92,11 +109,13 @@ public sealed class ProtocolSnapshotTests
     private static InMemoryBucketServer NewServer()
     {
         var next = 0;
+        var nextVersion = 0;
         var clock = new FakeTimeProvider(Start);
         var server = new InMemoryBucketServer(o =>
         {
             o.TimeProvider = clock;
             o.UploadIdGenerator = () => $"upload-{++next}";
+            o.VersionIdGenerator = () => $"version-{++nextVersion}";
             o.CreateBuckets(Bucket);
         });
         server.Seed(Bucket, "key.txt", "hello snapshot", new() { ContentType = "text/plain", Metadata = { ["owner"] = "alice" }, Tags = { ["team"] = "storage" } });
@@ -108,7 +127,7 @@ public sealed class ProtocolSnapshotTests
     /// <summary>One request per operation; setup requests before the last one are not snapshotted.</summary>
     private static readonly Dictionary<S3Operation, Func<Client, Task<S3Response>>> Scenarios = new()
     {
-        [S3Operation.Unknown] = c => c.Send("PUT", $"/{Bucket}", "versioning", body: "<VersioningConfiguration><Status>Enabled</Status></VersioningConfiguration>"),
+        [S3Operation.Unknown] = c => c.Send("GET", $"/{Bucket}", "versions"),
         [S3Operation.ListBuckets] = c => c.Send("GET", "/"),
         [S3Operation.CreateBucket] = c => c.Send("PUT", "/new-bucket"),
         [S3Operation.HeadBucket] = c => c.Send("HEAD", $"/{Bucket}"),
@@ -168,6 +187,47 @@ public sealed class ProtocolSnapshotTests
         [S3Operation.PutObjectTagging] = c => c.Send("PUT", $"/{Bucket}/key.txt", "tagging",
             body: "<Tagging><TagSet><Tag><Key>env</Key><Value>test</Value></Tag></TagSet></Tagging>"),
         [S3Operation.DeleteObjectTagging] = c => c.Send("DELETE", $"/{Bucket}/key.txt", "tagging"),
+        [S3Operation.GetBucketVersioning] = async c =>
+        {
+            await c.Send("PUT", $"/{Bucket}", "versioning", body: "<VersioningConfiguration><Status>Suspended</Status></VersioningConfiguration>");
+            return await c.Send("GET", $"/{Bucket}", "versioning");
+        },
+        [S3Operation.PutBucketVersioning] = c => c.Send("PUT", $"/{Bucket}", "versioning",
+            body: "<VersioningConfiguration><Status>Enabled</Status></VersioningConfiguration>", contentMd5: true),
+    };
+
+    /// <summary>Scenarios run on a bucket with versioning enabled; key.txt was written before, so it is the <c>null</c> version.</summary>
+    private static readonly Dictionary<string, Func<Client, Task<S3Response>>> VersionedScenarios = new()
+    {
+        ["PutObject"] = c => c.Send("PUT", $"/{Bucket}/key.txt", body: "second"),
+        ["GetObject.NullVersion"] = async c =>
+        {
+            await c.Send("PUT", $"/{Bucket}/key.txt", body: "second");
+            return await c.Send("GET", $"/{Bucket}/key.txt", "versionId=null");
+        },
+        ["DeleteObject.CreatesMarker"] = c => c.Send("DELETE", $"/{Bucket}/key.txt"),
+        ["DeleteObject.Version"] = async c =>
+        {
+            await c.Send("PUT", $"/{Bucket}/key.txt", body: "second");
+            return await c.Send("DELETE", $"/{Bucket}/key.txt", "versionId=version-1");
+        },
+        ["GetObject.DeleteMarker.NoSuchKey"] = async c =>
+        {
+            await c.Send("DELETE", $"/{Bucket}/key.txt");
+            return await c.Send("GET", $"/{Bucket}/key.txt");
+        },
+        ["GetObject.DeleteMarkerVersion.MethodNotAllowed"] = async c =>
+        {
+            await c.Send("DELETE", $"/{Bucket}/key.txt");
+            return await c.Send("GET", $"/{Bucket}/key.txt", "versionId=version-1");
+        },
+        ["GetObject.NoSuchVersion"] = c => c.Send("GET", $"/{Bucket}/key.txt", "versionId=missing"),
+        ["DeleteObjects"] = async c =>
+        {
+            await c.Send("PUT", $"/{Bucket}/key.txt", body: "second");
+            return await c.Send("POST", $"/{Bucket}", "delete", body:
+                "<Delete><Object><Key>key.txt</Key><VersionId>version-1</VersionId></Object><Object><Key>dir/a.json</Key></Object></Delete>", contentMd5: true);
+        },
     };
 
     /// <summary>The base64 big-endian CRC32 S3 expects in x-amz-checksum-crc32.</summary>

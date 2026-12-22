@@ -62,10 +62,10 @@ public sealed class AwsSdkTests : IDisposable
     public async Task Unsupported_operation_fails_loudly_with_501()
     {
         var error = await Assert.ThrowsAnyAsync<AmazonS3Exception>(
-            () => _s3.PutBucketVersioningAsync(new PutBucketVersioningRequest
+            () => _s3.PutBucketTaggingAsync(new PutBucketTaggingRequest
             {
                 BucketName = "uploads",
-                VersioningConfig = new S3BucketVersioningConfig { Status = VersionStatus.Enabled },
+                TagSet = [new Tag { Key = "team", Value = "storage" }],
             }, TestContext.Current.CancellationToken));
 
         Assert.Equal(HttpStatusCode.NotImplemented, error.StatusCode);

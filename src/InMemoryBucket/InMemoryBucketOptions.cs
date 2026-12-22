@@ -2,7 +2,7 @@ namespace InMemoryBucket;
 
 /// <summary>
 /// Settings of an <see cref="InMemoryBucketServer"/>, set in the delegate passed to its constructor or to <c>AddInMemoryBucket()</c>.
-/// <see cref="MaxTotalBytes"/>, <see cref="UploadIdGenerator"/> and <see cref="RequestLogCapacity"/> are read when the server is built.
+/// <see cref="MaxTotalBytes"/>, <see cref="UploadIdGenerator"/>, <see cref="VersionIdGenerator"/> and <see cref="RequestLogCapacity"/> are read when the server is built.
 /// Set <see cref="TimeProvider"/> there too: buckets keep the clock they were created with, so swapping it later mixes two clocks.
 /// </summary>
 public sealed class InMemoryBucketOptions
@@ -36,6 +36,14 @@ public sealed class InMemoryBucketOptions
     /// Read when the server is constructed.
     /// </summary>
     public Func<string>? UploadIdGenerator { get; set; }
+
+    /// <summary>
+    /// Makes object version ids in buckets with versioning enabled. Null (the default) uses random 32-character ids. Like
+    /// <see cref="UploadIdGenerator"/>, a deterministic generator makes responses repeatable. Ids must be non-empty, URL-safe,
+    /// not <c>"null"</c> (the name of the version written while versioning is off or suspended) and unique among the versions
+    /// of a key; anything else throws <see cref="InvalidOperationException"/>. Read when the server is constructed.
+    /// </summary>
+    public Func<string>? VersionIdGenerator { get; set; }
 
     /// <summary>Verify x-amz-checksum-* and Content-MD5 on uploads and answer BadDigest on mismatch, as S3 does.</summary>
     public bool ValidateChecksums { get; set; } = true;

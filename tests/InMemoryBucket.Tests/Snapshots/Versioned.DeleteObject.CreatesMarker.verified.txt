@@ -1,0 +1,7 @@
+HTTP 204
+Date: Thu, 01 Jan 2026 00:01:00 GMT
+Server: InMemoryBucket
+x-amz-delete-marker: true
+x-amz-id-2: InMemoryBucket
+x-amz-request-id: 0000000000000002
+x-amz-version-id: version-1
