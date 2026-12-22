@@ -27,6 +27,8 @@ public sealed class ProtocolSnapshotTests
 
     public static TheoryData<string> VersionedCases => new(VersionedScenarios.Keys);
 
+    public static TheoryData<string> ConditionalCases => new(ConditionalScenarios.Keys);
+
     [Theory]
     [MemberData(nameof(Operations))]
     public async Task Operation_response(string operation)
@@ -89,12 +91,25 @@ public sealed class ProtocolSnapshotTests
         Snapshot.Match($"Versioned.{name}", Render(response));
     }
 
+    /// <summary>Conditional deletes in DeleteObjects: keys whose ETag does not hold are reported in Error elements, quiet or not.</summary>
+    [Theory]
+    [MemberData(nameof(ConditionalCases))]
+    public async Task Conditional_response(string name)
+    {
+        using var server = NewServer();
+
+        var response = await ConditionalScenarios[name](new Client(server));
+
+        Snapshot.Match($"Conditional.{name}", Render(response));
+    }
+
     [Fact]
     public void Every_approved_snapshot_belongs_to_a_test()
     {
         var expected = Enum.GetNames<S3Operation>().Select(n => $"Operation.{n}")
             .Concat(ErrorCodeFields().Select(f => $"Error.{f.Name}"))
             .Concat(VersionedScenarios.Keys.Select(n => $"Versioned.{n}"))
+            .Concat(ConditionalScenarios.Keys.Select(n => $"Conditional.{n}"))
             .Append("Error.HeadObject.NoSuchKey")
             .Select(n => n + ".verified.txt")
             .Order(StringComparer.Ordinal);
@@ -201,6 +216,18 @@ public sealed class ProtocolSnapshotTests
             await c.Send("DELETE", $"/{Bucket}/dir/a.json");
             return await c.Send("GET", $"/{Bucket}", "versions&max-keys=3");
         },
+    };
+
+    private const string ConditionalDelete =
+        "<Object><Key>key.txt</Key><ETag>\"00000000000000000000000000000000\"</ETag></Object>"
+        + "<Object><Key>dir/a.json</Key><ETag>*</ETag></Object>"
+        + "<Object><Key>missing.txt</Key><ETag>*</ETag></Object>";
+
+    private static readonly Dictionary<string, Func<Client, Task<S3Response>>> ConditionalScenarios = new()
+    {
+        ["DeleteObject.PreconditionFailed"] = c => c.Send("DELETE", $"/{Bucket}/key.txt", headers: new() { ["If-Match"] = "\"00000000000000000000000000000000\"" }),
+        ["DeleteObjects"] = c => c.Send("POST", $"/{Bucket}", "delete", body: $"<Delete>{ConditionalDelete}</Delete>", contentMd5: true),
+        ["DeleteObjects.Quiet"] = c => c.Send("POST", $"/{Bucket}", "delete", body: $"<Delete><Quiet>true</Quiet>{ConditionalDelete}</Delete>", contentMd5: true),
     };
 
     /// <summary>Scenarios run on a bucket with versioning enabled; key.txt was written before, so it is the <c>null</c> version.</summary>
