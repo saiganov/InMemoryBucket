@@ -218,7 +218,6 @@ public sealed class ProtocolSnapshotTests
         },
     };
 
-    /// <summary>Scenarios run on a bucket with versioning enabled; key.txt was written before, so it is the <c>null</c> version.</summary>
     private const string ConditionalDelete =
         "<Object><Key>key.txt</Key><ETag>\"00000000000000000000000000000000\"</ETag></Object>"
         + "<Object><Key>dir/a.json</Key><ETag>*</ETag></Object>"
@@ -231,6 +230,7 @@ public sealed class ProtocolSnapshotTests
         ["DeleteObjects.Quiet"] = c => c.Send("POST", $"/{Bucket}", "delete", body: $"<Delete><Quiet>true</Quiet>{ConditionalDelete}</Delete>", contentMd5: true),
     };
 
+    /// <summary>Scenarios run on a bucket with versioning enabled; key.txt was written before, so it is the <c>null</c> version.</summary>
     private static readonly Dictionary<string, Func<Client, Task<S3Response>>> VersionedScenarios = new()
     {
         ["PutObject"] = c => c.Send("PUT", $"/{Bucket}/key.txt", body: "second"),

@@ -33,6 +33,12 @@ public sealed class Bucket
         _versionIds = versionIds ?? VersionIds.Random;
     }
 
+    /// <summary>
+    /// Test seam: runs on the deleting thread after a conditional delete's ETag check has passed and before the version is
+    /// removed, still under the write lock. Lets a test start a competing write in exactly that window.
+    /// </summary>
+    internal Action<string>? DeleteConditionChecked { get; set; }
+
     /// <summary>The bucket name.</summary>
     public string Name { get; }
 
@@ -194,6 +200,7 @@ public sealed class Bucket
             if (ifMatch is not null)
             {
                 CheckDeleteCondition(key, ifMatch.Trim());
+                DeleteConditionChecked?.Invoke(key);
             }
 
             var versions = _state.Versions.GetValueOrDefault(key) ?? ImmutableList<ObjectVersion>.Empty;

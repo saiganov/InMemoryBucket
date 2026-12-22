@@ -72,6 +72,34 @@ public sealed class ConditionalDeleteTests : IDisposable
     }
 
     /// <summary>
+    /// The Tracker scenario, deterministic: a replacement PUT starts exactly between the conditional delete's ETag check and
+    /// the removal. It must wait for the delete and land afterwards, so the key ends up holding the replacement. A check
+    /// made outside the bucket's write lock lets the PUT finish inside the window, and the delete then removes it.
+    /// </summary>
+    [Fact]
+    public async Task A_replacement_written_between_check_and_delete_waits_and_survives()
+    {
+        var original = await PutAsync("receipt", "original");
+        var bucket = _server.Store.GetBucket(Bucket);
+        Task<string>? replacement = null;
+        var finishedInsideWindow = false;
+        bucket.DeleteConditionChecked = _ =>
+        {
+            bucket.DeleteConditionChecked = null;
+            replacement = Task.Run(() => PutAsync("receipt", "replacement"), Ct);
+            finishedInsideWindow = replacement.Wait(TimeSpan.FromMilliseconds(500), Ct);
+        };
+
+        var deleted = await DeleteAsync("receipt", original);
+        var replacementETag = await replacement!;
+
+        Assert.False(finishedInsideWindow, "The replacement PUT completed while the conditional delete was between check and removal.");
+        Assert.Equal(HttpStatusCode.NoContent, deleted.HttpStatusCode);
+        Assert.Equal("replacement", ReadBody("receipt"));
+        Assert.Equal(replacementETag, _server.GetObject(Bucket, "receipt")!.ETag);
+    }
+
+    /// <summary>
     /// The Tracker scenario under contention: a conditional delete with the ETag a backup receipt recorded races with an
     /// unconditional replacement of the same key. Whichever lands first, the replacement must survive: either the delete
     /// went first and the PUT recreated the key, or the PUT went first and the delete answered 412. A check made outside
@@ -146,6 +174,23 @@ public sealed class ConditionalDeleteTests : IDisposable
         using var http = _server.CreateHttpClient();
         using var request = new HttpRequestMessage(HttpMethod.Delete, $"/{Bucket}/k");
         request.Headers.TryAddWithoutValidation(header, value);
+
+        using var response = await http.SendAsync(request, Ct);
+
+        Assert.Equal(HttpStatusCode.NotImplemented, response.StatusCode);
+        Assert.NotNull(_server.GetObject(Bucket, "k"));
+    }
+
+    [Theory]
+    [InlineData("<Size>5</Size>")]
+    [InlineData("<LastModifiedTime>2026-12-21T10:00:00.000Z</LastModifiedTime>")]
+    public async Task Directory_bucket_conditions_in_DeleteObjects_answer_501(string condition)
+    {
+        await PutAsync("k", "hello");
+        var body = $"<Delete><Object><Key>k</Key>{condition}</Object></Delete>";
+        using var http = _server.CreateHttpClient();
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"/{Bucket}?delete") { Content = new StringContent(body) };
+        request.Content.Headers.ContentMD5 = System.Security.Cryptography.MD5.HashData(System.Text.Encoding.UTF8.GetBytes(body));
 
         using var response = await http.SendAsync(request, Ct);
 

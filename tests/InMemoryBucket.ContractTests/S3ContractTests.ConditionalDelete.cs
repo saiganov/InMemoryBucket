@@ -42,11 +42,18 @@ public abstract partial class S3ContractTests
             await AssertDeleteRefusedAsync("receipt", original.ETag, HttpStatusCode.PreconditionFailed, "PreconditionFailed");
             Assert.Equal("replaced by hand", await ReadAsync("receipt"));
             Assert.Equal(replacement.ETag, await ETagAsync("receipt"));
+
+            var deleted = await DeleteIfMatchAsync("receipt", replacement.ETag);
+            Assert.Equal(HttpStatusCode.NoContent, deleted.HttpStatusCode);
+        }
+        else
+        {
+            // MinIO ignores the condition: the stale ETag deletes the replacement.
+            var ignored = await DeleteIfMatchAsync("receipt", original.ETag);
+            Assert.Equal(HttpStatusCode.NoContent, ignored.HttpStatusCode);
         }
 
-        var deleted = await DeleteIfMatchAsync("receipt", replacement.ETag);
 
-        Assert.Equal(HttpStatusCode.NoContent, deleted.HttpStatusCode);
         var gone = await Assert.ThrowsAnyAsync<AmazonS3Exception>(() => ReadAsync("receipt"));
         Assert.Equal(HttpStatusCode.NotFound, gone.StatusCode);
     }
@@ -105,6 +112,30 @@ public abstract partial class S3ContractTests
         }
     }
 
+    /// <summary>
+    /// With a version id the condition is still evaluated against the current version (AWS: conditions "only apply to the
+    /// current version"); the named version is what gets deleted. AWS does not document this combination further.
+    /// </summary>
+    [Fact]
+    public async Task DeleteObject_with_If_Match_and_an_older_version_id_checks_the_current_version()
+    {
+        await SetVersioningAsync(VersionStatus.Enabled);
+        var v1 = await PutTrackedAsync("history", "one");
+        var v2 = await PutTrackedAsync("history", "two");
+
+        if (Backend.EnforcesConditionalDeletes)
+        {
+            await AssertDeleteRefusedAsync("history", v1.ETag, HttpStatusCode.PreconditionFailed, "PreconditionFailed", versionId: v1.VersionId);
+            Assert.Equal("one", await ReadVersionAsync("history", v1.VersionId));
+        }
+
+        var deleted = await DeleteIfMatchAsync("history", v2.ETag, versionId: v1.VersionId);
+
+        Assert.Equal(v1.VersionId, deleted.VersionId);
+        Assert.Equal(HttpStatusCode.NotFound, (await Assert.ThrowsAnyAsync<AmazonS3Exception>(() => ReadVersionAsync("history", v1.VersionId))).StatusCode);
+        Assert.Equal("two", await ReadAsync("history"));
+    }
+
     [Fact]
     public async Task DeleteObject_with_If_Match_on_the_null_version()
     {
@@ -148,7 +179,9 @@ public abstract partial class S3ContractTests
 
         if (!Backend.EnforcesConditionalDeletes)
         {
+            // MinIO ignores the ETags: every existing key is deleted, the stale one included.
             await S3.DeleteObjectsAsync(request, Ct);
+            Assert.Empty((await S3.ListObjectsV2Async(new ListObjectsV2Request { BucketName = Bucket, Prefix = "batch/" }, Ct)).S3Objects ?? []);
             return;
         }
 

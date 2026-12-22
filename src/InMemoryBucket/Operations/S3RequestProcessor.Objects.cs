@@ -247,6 +247,11 @@ internal sealed partial class S3RequestProcessor
                 throw new S3Exception(S3ErrorCode.MalformedXML);
             }
 
+            if (ChildValue(element, "Size") is not null || ChildValue(element, "LastModifiedTime") is not null)
+            {
+                throw new S3Exception(S3ErrorCode.NotImplemented, "InMemoryBucket does not implement conditional deletes by size or modification time (directory buckets only).", request.Resource);
+            }
+
             objects.Add((key, ChildValue(element, "VersionId"), ChildValue(element, "ETag")));
         }
 
