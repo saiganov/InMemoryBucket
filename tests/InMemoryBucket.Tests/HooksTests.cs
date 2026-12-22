@@ -238,22 +238,30 @@ public sealed class HooksTests : IDisposable
     [Fact]
     public async Task Presigned_url_works_until_it_expires()
     {
-        await PutAsync("signed", "secret");
-        using var http = _server.CreateHttpClient();
+        // Newer AWSSDK.S3 versions refuse to sign a URL that has already expired, so the server's clock moves instead.
+        var clock = new FakeTimeProvider(DateTimeOffset.UtcNow);
+        using var server = new InMemoryBucketServer(o =>
+        {
+            o.CreateBuckets("uploads");
+            o.TimeProvider = clock;
+        });
+        using var s3 = server.CreateClient();
+        using var http = server.CreateHttpClient();
+        await s3.PutObjectAsync(new PutObjectRequest { BucketName = "uploads", Key = "signed", ContentBody = "secret" }, Ct);
 
-        var valid = await _s3.GetPreSignedURLAsync(new GetPreSignedUrlRequest { BucketName = "uploads", Key = "signed", Expires = DateTime.UtcNow.AddMinutes(5) });
-        var ok = await http.GetAsync(valid, Ct);
+        var url = await s3.GetPreSignedURLAsync(new GetPreSignedUrlRequest { BucketName = "uploads", Key = "signed", Expires = DateTime.UtcNow.AddMinutes(5) });
+        var ok = await http.GetAsync(url, Ct);
         Assert.Equal(HttpStatusCode.OK, ok.StatusCode);
         Assert.Equal("secret", await ok.Content.ReadAsStringAsync(Ct));
 
-        var expired = await _s3.GetPreSignedURLAsync(new GetPreSignedUrlRequest { BucketName = "uploads", Key = "signed", Expires = DateTime.UtcNow.AddSeconds(-30) });
-        var denied = await http.GetAsync(expired, Ct);
+        clock.Advance(TimeSpan.FromMinutes(6));
+        var denied = await http.GetAsync(url, Ct);
         Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
         var body = await denied.Content.ReadAsStringAsync(Ct);
         Assert.Contains("<Code>AccessDenied</Code>", body);
 
-        Assert.Equal("inmemorybucket", _server.Requests.Last!.AccessKey);
-        Assert.Equal(403, _server.Requests.Last!.StatusCode);
+        Assert.Equal("inmemorybucket", server.Requests.Last!.AccessKey);
+        Assert.Equal(403, server.Requests.Last!.StatusCode);
     }
 
     [Fact]

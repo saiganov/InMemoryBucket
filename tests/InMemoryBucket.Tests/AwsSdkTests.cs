@@ -100,7 +100,7 @@ public sealed class AwsSdkTests : IDisposable
 
         _server.Reset();
         Assert.Empty(_server.ListKeys("uploads"));
-        Assert.True(await Amazon.S3.Util.AmazonS3Util.DoesS3BucketExistV2Async(_s3, "uploads"));
+        Assert.True(await ContractTests.SdkCompat.DoesS3BucketExistV2Async(_s3, "uploads"));
     }
 
     [Fact]

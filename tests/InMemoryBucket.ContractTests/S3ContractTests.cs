@@ -4,7 +4,6 @@ using System.Text;
 using Amazon.S3;
 using Amazon.S3.Model;
 using Amazon.S3.Transfer;
-using Amazon.S3.Util;
 
 namespace InMemoryBucket.ContractTests;
 
@@ -893,14 +892,14 @@ public abstract class S3ContractTests : IAsyncLifetime
         {
             var buckets = await S3.ListBucketsAsync(Ct);
             Assert.Contains(buckets.Buckets, b => b.BucketName == name);
-            Assert.True(await AmazonS3Util.DoesS3BucketExistV2Async(S3, name));
+            Assert.True(await SdkCompat.DoesS3BucketExistV2Async(S3, name));
         }
         finally
         {
             await S3.DeleteBucketAsync(name, Ct);
         }
 
-        Assert.False(await AmazonS3Util.DoesS3BucketExistV2Async(S3, name));
+        Assert.False(await SdkCompat.DoesS3BucketExistV2Async(S3, name));
     }
 
     [Fact]
