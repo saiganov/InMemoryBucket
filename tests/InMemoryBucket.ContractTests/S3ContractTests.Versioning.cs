@@ -295,6 +295,9 @@ public abstract partial class S3ContractTests
         Assert.Equal(HttpStatusCode.MethodNotAllowed, nullVersion.StatusCode); // the null version is now the marker
         Assert.Equal("versioned", await ReadVersionAsync("susp", v1!));
 
+        await DeleteAsync("susp", "null"); // removing the null marker makes the newest version with an id current again
+        Assert.Equal("versioned", await ReadAsync("susp"));
+
         await SetVersioningAsync(VersionStatus.Enabled);
         var v2 = await PutVersionAsync("susp", "enabled again");
 
@@ -302,10 +305,7 @@ public abstract partial class S3ContractTests
         Assert.NotEqual("null", v2);
         Assert.NotEqual(v1, v2);
         Assert.Equal("enabled again", await ReadAsync("susp"));
-
-        await DeleteAsync("susp", "null"); // the null marker goes; versions with ids stay
         Assert.Equal("versioned", await ReadVersionAsync("susp", v1!));
-        Assert.Equal("enabled again", await ReadVersionAsync("susp", v2!));
     }
 
     [Fact]
