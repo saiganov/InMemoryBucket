@@ -50,7 +50,8 @@ public abstract class S3Backend
 
     /// <summary>
     /// AWS sends <c>x-amz-version-id: null</c> when a write or read touches the <c>null</c> version (written before versioning
-    /// or while it is suspended). MinIO omits the header for it, so the SDK reports no version id.
+    /// or while it is suspended), and <c>x-amz-delete-marker: true</c> when a delete in a suspended bucket leaves a
+    /// <c>null</c> delete marker. MinIO omits both headers for the null version, so the SDK reports neither.
     /// </summary>
     public virtual bool ReportsNullVersionId => Flavor != S3Flavor.MinIO;
 }

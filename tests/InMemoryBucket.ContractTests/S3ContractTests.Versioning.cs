@@ -269,7 +269,11 @@ public abstract partial class S3ContractTests
 
         var deleted = await DeleteAsync("susp");
 
-        Assert.Equal("true", deleted.DeleteMarker);
+        if (Backend.ReportsNullVersionId)
+        {
+            Assert.Equal("true", deleted.DeleteMarker); // MinIO sends neither header for a null delete marker
+        }
+
         AssertNullVersionId(deleted.VersionId);
         var current = await Assert.ThrowsAnyAsync<AmazonS3Exception>(() => ReadAsync("susp"));
         Assert.Equal("NoSuchKey", current.ErrorCode);
