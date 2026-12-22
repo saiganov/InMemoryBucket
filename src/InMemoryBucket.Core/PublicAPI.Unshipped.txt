@@ -172,3 +172,11 @@ static readonly InMemoryBucket.Core.S3ErrorCode.SignatureDoesNotMatch -> InMemor
 static readonly InMemoryBucket.Core.S3ErrorCode.SlowDown -> InMemoryBucket.Core.S3ErrorCode!
 static readonly InMemoryBucket.Core.S3ErrorCode.XAmzContentSHA256Mismatch -> InMemoryBucket.Core.S3ErrorCode!
 static readonly InMemoryBucket.Core.ServerSideEncryption.Default -> InMemoryBucket.Core.ServerSideEncryption!
+InMemoryBucket.Core.Bucket.Versioning.get -> InMemoryBucket.Core.BucketVersioning
+InMemoryBucket.Core.BucketVersioning
+InMemoryBucket.Core.BucketVersioning.Enabled = 1 -> InMemoryBucket.Core.BucketVersioning
+InMemoryBucket.Core.BucketVersioning.Suspended = 2 -> InMemoryBucket.Core.BucketVersioning
+InMemoryBucket.Core.BucketVersioning.Unversioned = 0 -> InMemoryBucket.Core.BucketVersioning
+InMemoryBucket.Core.S3Object.VersionId.get -> string?
+InMemoryBucket.Core.S3Object.VersionId.init -> void
+static readonly InMemoryBucket.Core.S3ErrorCode.NoSuchVersion -> InMemoryBucket.Core.S3ErrorCode!

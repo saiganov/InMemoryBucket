@@ -19,7 +19,7 @@ public sealed class InMemoryBucketServer : IDisposable
     {
         Options = new InMemoryBucketOptions();
         configure?.Invoke(Options);
-        Store = new ObjectStore(Options.TimeProvider, Options.UploadIdGenerator, Options.MaxTotalBytes);
+        Store = new ObjectStore(Options.TimeProvider, Options.UploadIdGenerator, Options.MaxTotalBytes, Options.VersionIdGenerator);
         Faults = new FaultRules();
         Requests = new RequestLog(Options.RequestLogCapacity);
         Processor = new S3RequestProcessor(Store, Options);

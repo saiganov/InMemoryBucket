@@ -7,7 +7,8 @@ internal sealed partial class S3RequestProcessor
 {
     private S3Response GetObjectTagging(S3Request request)
     {
-        var obj = RequireBucket(request).Get(request.Key);
+        var bucket = RequireBucket(request);
+        var obj = ObjectOf(bucket, request);
         var body = S3Xml.Document("Tagging", w =>
         {
             w.WriteStartElement("TagSet");
@@ -22,7 +23,9 @@ internal sealed partial class S3RequestProcessor
             w.WriteEndElement();
         });
 
-        return Xml(200, body);
+        var response = Xml(200, body);
+        AddVersionHeader(response, bucket, obj);
+        return response;
     }
 
     private S3Response PutObjectTagging(S3Request request)
@@ -38,13 +41,18 @@ internal sealed partial class S3RequestProcessor
                 ChildValue(e, "Key") ?? throw new S3Exception(S3ErrorCode.MalformedXML),
                 ChildValue(e, "Value") ?? throw new S3Exception(S3ErrorCode.MalformedXML))));
 
-        bucket.SetTags(request.Key, tags);
-        return new S3Response { StatusCode = 200 };
+        var tagged = bucket.SetTags(request.Key, tags, VersionIdOf(request));
+        var response = new S3Response { StatusCode = 200 };
+        AddVersionHeader(response, bucket, tagged);
+        return response;
     }
 
     private S3Response DeleteObjectTagging(S3Request request)
     {
-        RequireBucket(request).SetTags(request.Key, ObjectTags.Empty);
-        return NoContent();
+        var bucket = RequireBucket(request);
+        var tagged = bucket.SetTags(request.Key, ObjectTags.Empty, VersionIdOf(request));
+        var response = NoContent();
+        AddVersionHeader(response, bucket, tagged);
+        return response;
     }
 }

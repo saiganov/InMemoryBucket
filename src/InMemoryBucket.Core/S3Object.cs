@@ -49,4 +49,10 @@ public sealed record S3Object(
 {
     /// <summary>The object size in bytes.</summary>
     public long Size => Data.Length;
+
+    /// <summary>
+    /// The version id S3 reports for the object. Null is the version S3 calls <c>null</c>: every object in a bucket that has
+    /// never been versioned, and objects written while versioning was suspended.
+    /// </summary>
+    public string? VersionId { get; init; }
 }

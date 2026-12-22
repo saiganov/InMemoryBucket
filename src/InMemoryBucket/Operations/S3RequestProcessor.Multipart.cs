@@ -92,6 +92,7 @@ internal sealed partial class S3RequestProcessor
 
         var response = Xml(200, body).WithHeader("ETag", obj.ETag);
         AddEncryptionHeaders(response, obj.Attributes.Encryption);
+        AddVersionHeader(response, bucket, obj);
         return response;
     }
 

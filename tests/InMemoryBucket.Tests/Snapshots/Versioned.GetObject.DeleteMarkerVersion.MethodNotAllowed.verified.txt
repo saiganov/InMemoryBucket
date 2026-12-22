@@ -1,0 +1,19 @@
+HTTP 405
+Allow: DELETE
+Content-Type: application/xml
+Date: Thu, 01 Jan 2026 00:01:00 GMT
+Last-Modified: Thu, 01 Jan 2026 00:01:00 GMT
+Server: InMemoryBucket
+x-amz-delete-marker: true
+x-amz-id-2: InMemoryBucket
+x-amz-request-id: 0000000000000003
+x-amz-version-id: version-1
+
+<?xml version="1.0" encoding="utf-8"?>
+<Error>
+  <Code>MethodNotAllowed</Code>
+  <Message>The specified method is not allowed against this resource.</Message>
+  <Resource>/snap/key.txt</Resource>
+  <RequestId>0000000000000003</RequestId>
+  <HostId>InMemoryBucket</HostId>
+</Error>

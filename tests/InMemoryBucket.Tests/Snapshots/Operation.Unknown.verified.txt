@@ -8,7 +8,7 @@ x-amz-request-id: 0000000000000001
 <?xml version="1.0" encoding="utf-8"?>
 <Error>
   <Code>NotImplemented</Code>
-  <Message>InMemoryBucket does not implement Unknown (PUT /snap?versioning).</Message>
+  <Message>InMemoryBucket does not implement Unknown (GET /snap?versions).</Message>
   <Resource>/snap</Resource>
   <RequestId>0000000000000001</RequestId>
   <HostId>InMemoryBucket</HostId>

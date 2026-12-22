@@ -93,6 +93,8 @@ InMemoryBucket.InMemoryBucketOptions.ValidateChecksums.get -> bool
 InMemoryBucket.InMemoryBucketOptions.ValidateChecksums.set -> void
 InMemoryBucket.InMemoryBucketOptions.ValidateSignatures.get -> bool
 InMemoryBucket.InMemoryBucketOptions.ValidateSignatures.set -> void
+InMemoryBucket.InMemoryBucketOptions.VersionIdGenerator.get -> System.Func<string!>?
+InMemoryBucket.InMemoryBucketOptions.VersionIdGenerator.set -> void
 InMemoryBucket.InMemoryBucketServer
 InMemoryBucket.InMemoryBucketServer.BaseAddress.get -> System.Uri!
 InMemoryBucket.InMemoryBucketServer.CreateHandler() -> System.Net.Http.HttpMessageHandler!
@@ -122,6 +124,7 @@ InMemoryBucket.Protocol.S3Operation.DeleteObjectTagging = 24 -> InMemoryBucket.P
 InMemoryBucket.Protocol.S3Operation.DeleteObjects = 10 -> InMemoryBucket.Protocol.S3Operation
 InMemoryBucket.Protocol.S3Operation.GetBucketAcl = 6 -> InMemoryBucket.Protocol.S3Operation
 InMemoryBucket.Protocol.S3Operation.GetBucketLocation = 5 -> InMemoryBucket.Protocol.S3Operation
+InMemoryBucket.Protocol.S3Operation.GetBucketVersioning = 25 -> InMemoryBucket.Protocol.S3Operation
 InMemoryBucket.Protocol.S3Operation.GetObject = 13 -> InMemoryBucket.Protocol.S3Operation
 InMemoryBucket.Protocol.S3Operation.GetObjectTagging = 22 -> InMemoryBucket.Protocol.S3Operation
 InMemoryBucket.Protocol.S3Operation.HeadBucket = 3 -> InMemoryBucket.Protocol.S3Operation
@@ -131,6 +134,7 @@ InMemoryBucket.Protocol.S3Operation.ListMultipartUploads = 9 -> InMemoryBucket.P
 InMemoryBucket.Protocol.S3Operation.ListObjects = 7 -> InMemoryBucket.Protocol.S3Operation
 InMemoryBucket.Protocol.S3Operation.ListObjectsV2 = 8 -> InMemoryBucket.Protocol.S3Operation
 InMemoryBucket.Protocol.S3Operation.ListParts = 21 -> InMemoryBucket.Protocol.S3Operation
+InMemoryBucket.Protocol.S3Operation.PutBucketVersioning = 26 -> InMemoryBucket.Protocol.S3Operation
 InMemoryBucket.Protocol.S3Operation.PutObject = 11 -> InMemoryBucket.Protocol.S3Operation
 InMemoryBucket.Protocol.S3Operation.PutObjectTagging = 23 -> InMemoryBucket.Protocol.S3Operation
 InMemoryBucket.Protocol.S3Operation.Unknown = 0 -> InMemoryBucket.Protocol.S3Operation
