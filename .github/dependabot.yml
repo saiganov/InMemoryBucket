@@ -18,6 +18,12 @@ updates:
       # Microsoft.Extensions.Http, so Dependabot pins it there with VersionOverride, which would raise the Http package's
       # dependency above 8.x. Bump it by hand in Directory.Packages.props.
       - dependency-name: Microsoft.Extensions.DependencyInjection
+      # 11.x needs System.IO.Hashing >= 11, above InMemoryBucket.Core's floor (NU1605). The SDK has SourceLink built in.
+      - dependency-name: Microsoft.SourceLink.GitHub
+        update-types: [version-update:semver-major]
+      # 5.x removed Gen.OneOfConst, which the property tests use; move to it by hand.
+      - dependency-name: CsCheck
+        update-types: [version-update:semver-major]
     groups:
       nuget-minor-and-patch:
         update-types: [minor, patch]
