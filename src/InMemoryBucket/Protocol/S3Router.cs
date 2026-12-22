@@ -59,6 +59,8 @@ public enum S3Operation
     GetBucketVersioning,
     /// <summary><c>PUT /bucket?versioning</c>: PutBucketVersioning.</summary>
     PutBucketVersioning,
+    /// <summary><c>GET /bucket?versions</c>: ListObjectVersions (versions and delete markers, key and version id markers).</summary>
+    ListObjectVersions,
 }
 
 /// <summary>
@@ -106,6 +108,11 @@ internal static class S3Router
                 "PUT" => S3Operation.PutBucketVersioning,
                 _ => S3Operation.Unknown,
             };
+        }
+
+        if (r.Key.Length == 0 && r.HasQuery("versions"))
+        {
+            return r.Method == "GET" ? S3Operation.ListObjectVersions : S3Operation.Unknown;
         }
 
         if (r.Query.Keys.Any(SubResources.Contains))

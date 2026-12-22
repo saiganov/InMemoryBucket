@@ -78,6 +78,95 @@ public class ListingPropertyTests
         }, iter: Iterations);
     }
 
+    /// <summary>A key's history: writes and deletes on a few keys, with versioning switched on and suspended along the way.</summary>
+    private static readonly Gen<(string Key, int Op)[]> History = Gen.Select(Key, Gen.Int[0, 5]).Array[0, 20];
+
+    private static readonly Gen<((string Key, int Op)[] History, string Prefix, string? Delimiter, int PageSize, bool DeleteAsYouGo)> VersionListing =
+        Gen.Select(
+            History,
+            Gen.OneOfConst("", "a", "a/", "b-"),
+            Gen.OneOfConst<string?>(null, "/", "-", "ab"),
+            Gen.Int[1, 5],
+            Gen.Bool,
+            (history, prefix, delimiter, pageSize, deleteAsYouGo) => (history, prefix, delimiter, pageSize, deleteAsYouGo));
+
+    /// <summary>
+    /// Paging ListObjectVersions with the key and version id markers yields exactly the one-page listing, page boundaries
+    /// inside a key included. It still does when every listed version is deleted before the next page is asked for, the
+    /// way a purge walks a bucket, so a marker naming a removed version resumes in the right place.
+    /// </summary>
+    [Fact]
+    public void ListObjectVersions_paging_matches_the_one_page_listing()
+    {
+        VersionListing.Sample(t =>
+        {
+            var bucket = NewVersionedBucket(t.History);
+            // Deleting the newer versions makes an older one latest, so IsLatest is compared only when nothing is deleted.
+            var expected = Entries(bucket.ListObjectVersions(new ListVersionsQuery(t.Prefix, t.Delimiter, 1000)), !t.DeleteAsYouGo);
+
+            var walked = new List<string>();
+            string? keyMarker = null;
+            string? versionIdMarker = null;
+            var pages = 0;
+            ListVersionsResult page;
+            do
+            {
+                page = bucket.ListObjectVersions(new ListVersionsQuery(t.Prefix, t.Delimiter, t.PageSize, keyMarker, versionIdMarker));
+                Assert.True(page.Versions.Count + page.CommonPrefixes.Count <= t.PageSize);
+                walked.AddRange(Entries(page, !t.DeleteAsYouGo));
+                if (t.DeleteAsYouGo)
+                {
+                    foreach (var (version, _) in page.Versions)
+                    {
+                        bucket.Delete(version.Key, version.VersionId ?? "null");
+                    }
+                }
+
+                keyMarker = page.NextKeyMarker;
+                versionIdMarker = page.NextVersionIdMarker;
+                Assert.True(++pages <= expected.Count + 1, "listing did not terminate");
+            }
+            while (page.IsTruncated);
+
+            Assert.Equal(expected, walked);
+        }, iter: Iterations);
+    }
+
+    /// <summary>Versions as key@id (latest marked), markers as key@id!, common prefixes as they are, in listing order.</summary>
+    private static List<string> Entries(ListVersionsResult page, bool withLatest)
+        => page.Versions
+            .Select(v => $"{v.Version.Key}@{v.Version.VersionId ?? "null"}{(v.Version.IsDeleteMarker ? "!" : "")}{(withLatest && v.IsLatest ? "*" : "")}")
+            .Concat(page.CommonPrefixes)
+            .OrderBy(e => e.Contains('@') ? e[..e.IndexOf('@')] : e, StringComparer.Ordinal) // stable: keeps each key's versions newest first
+            .ToList();
+
+    private static Bucket NewVersionedBucket((string Key, int Op)[] history)
+    {
+        var next = 0;
+        var store = new ObjectStore(new FakeTimeProvider(new DateTimeOffset(2026, 12, 22, 10, 0, 0, TimeSpan.Zero)), versionIds: () => $"v{++next}");
+        store.TryCreateBucket("test", out var bucket);
+        foreach (var (key, op) in history)
+        {
+            switch (op)
+            {
+                case 0 or 1:
+                    bucket.Put(key, new byte[1], ObjectAttributes.Default, ChecksumSet.Empty);
+                    break;
+                case 2 or 3:
+                    bucket.Delete(key);
+                    break;
+                case 4:
+                    bucket.SetVersioning(BucketVersioning.Enabled);
+                    break;
+                default:
+                    bucket.SetVersioning(BucketVersioning.Suspended);
+                    break;
+            }
+        }
+
+        return bucket;
+    }
+
     /// <summary>
     /// S3 semantics in one pass: keys under the prefix in byte order, each rolled up to prefix + text + delimiter when the
     /// delimiter occurs after the prefix, duplicates of a common prefix dropped. A common prefix's keys are contiguous in

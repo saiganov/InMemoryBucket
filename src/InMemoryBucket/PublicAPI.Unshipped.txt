@@ -78,6 +78,8 @@ InMemoryBucket.InMemoryBucketOptions.MaxTotalBytes.get -> long?
 InMemoryBucket.InMemoryBucketOptions.MaxTotalBytes.set -> void
 InMemoryBucket.InMemoryBucketOptions.OwnerDisplayName.get -> string!
 InMemoryBucket.InMemoryBucketOptions.OwnerDisplayName.set -> void
+InMemoryBucket.InMemoryBucketOptions.ListPageLimit.get -> int
+InMemoryBucket.InMemoryBucketOptions.ListPageLimit.set -> void
 InMemoryBucket.InMemoryBucketOptions.OwnerId.get -> string!
 InMemoryBucket.InMemoryBucketOptions.OwnerId.set -> void
 InMemoryBucket.InMemoryBucketOptions.Region.get -> string!
@@ -133,6 +135,7 @@ InMemoryBucket.Protocol.S3Operation.ListBuckets = 1 -> InMemoryBucket.Protocol.S
 InMemoryBucket.Protocol.S3Operation.ListMultipartUploads = 9 -> InMemoryBucket.Protocol.S3Operation
 InMemoryBucket.Protocol.S3Operation.ListObjects = 7 -> InMemoryBucket.Protocol.S3Operation
 InMemoryBucket.Protocol.S3Operation.ListObjectsV2 = 8 -> InMemoryBucket.Protocol.S3Operation
+InMemoryBucket.Protocol.S3Operation.ListObjectVersions = 27 -> InMemoryBucket.Protocol.S3Operation
 InMemoryBucket.Protocol.S3Operation.ListParts = 21 -> InMemoryBucket.Protocol.S3Operation
 InMemoryBucket.Protocol.S3Operation.PutBucketVersioning = 26 -> InMemoryBucket.Protocol.S3Operation
 InMemoryBucket.Protocol.S3Operation.PutObject = 11 -> InMemoryBucket.Protocol.S3Operation

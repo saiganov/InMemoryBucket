@@ -100,6 +100,14 @@ long held = s3.Store.TotalBytes;                              // every object ve
 
 `MaxTotalBytes` counts object data, old versions included, and the parts of in-progress multipart uploads; a completed or aborted upload gives its parts back, and a deleted bucket drops its uploads. Completing an upload needs room for its parts and the assembled object at the same time, as memory does, so leave about twice the largest multipart object as headroom. Going over the limit is a bug in the test, not an S3 error: in process the client call throws `InvalidOperationException` with the current size and the limit; over `InMemoryBucket.Hosting` the client gets a 500. Both options are read when the server is constructed. With a fake clock and deterministic `UploadIdGenerator` and `VersionIdGenerator`, two runs of the same test get byte-identical responses: `x-amz-request-id` is a per-server counter that `Reset()` restarts.
 
+### Small pages
+
+```csharp
+using var s3 = new InMemoryBucketServer(o => o.ListPageLimit = 2); // at most 2 entries a page, whatever MaxKeys asks for
+```
+
+To test paging without writing a thousand keys, lower `ListPageLimit`. It caps every page of ListObjects, ListObjectsV2, ListObjectVersions and ListMultipartUploads, so code that never passes `MaxKeys` still has to follow `IsTruncated` and the next markers through several pages, and the pages are the same on every run. The default, 1000, is S3's own cap; the response's `MaxKeys` reports the cap in force.
+
 `Options.Logger` takes any `ILogger`: Debug gives one line per request, Trace adds headers (Authorization redacted) and XML bodies. `AddInMemoryBucket()` wires the host's logging automatically. `Options.TimeProvider` drives `LastModified`, `Date` and presigned-URL expiry, so a `FakeTimeProvider` makes time-based tests deterministic.
 
 ### Presigned URLs and signatures
@@ -125,7 +133,7 @@ host.Server.Faults...; host.Server.Requests...;   // same server, same hooks
 
 - Buckets: Create, Head, Delete, List, GetBucketLocation, GetBucketAcl (what `AmazonS3Util.DoesS3BucketExistV2Async` probes).
 - Objects: Put (conditional writes with `If-None-Match: *` and `If-Match`), Get (with `Range` and conditional headers), Head, Delete, DeleteObjects, CopyObject (COPY and REPLACE metadata directives, conditional copy headers), ListObjectsV2 with prefix, delimiter, paging, `start-after` and `encoding-type=url`, ListObjects v1 with markers.
-- Versioning: Put/GetBucketVersioning (`Enabled`, `Suspended`; a versioned bucket never goes back to unversioned). In a versioned bucket every write gets its own `VersionId`; Get, Head, Delete, CopyObject (source `?versionId=`), DeleteObjects and the object tagging calls take a `VersionId`. Delete without one adds a delete marker (current reads answer 404 with `x-amz-delete-marker: true`, the marker read by id answers 405); deleting a version or a marker by id leaves every other version alone. The `null` version written before versioning or while it is suspended stays readable as `VersionId = "null"`, and a suspended bucket replaces it on write and turns it into a `null` delete marker on delete. A bucket with old versions or markers left is `BucketNotEmpty`. `server.Store.GetBucket(name).Versioning` and `S3Object.VersionId` show the state; old versions count toward `MaxTotalBytes`.
+- Versioning: Put/GetBucketVersioning (`Enabled`, `Suspended`; a versioned bucket never goes back to unversioned). In a versioned bucket every write gets its own `VersionId`; Get, Head, Delete, CopyObject (source `?versionId=`), DeleteObjects and the object tagging calls take a `VersionId`. Delete without one adds a delete marker (current reads answer 404 with `x-amz-delete-marker: true`, the marker read by id answers 405); deleting a version or a marker by id leaves every other version alone. The `null` version written before versioning or while it is suspended stays readable as `VersionId = "null"`, and a suspended bucket replaces it on write and turns it into a `null` delete marker on delete. A bucket with old versions or markers left is `BucketNotEmpty`. ListObjectVersions lists versions and delete markers (keys in order, each key's versions newest first, the `null` version as `VersionId = "null"`) with `IsLatest` and `LastModified`, and takes a prefix, delimiter, `MaxKeys`, `encoding-type=url` and the `KeyMarker`/`VersionIdMarker` pair from the previous page; a page may end inside one key's versions, and the next page resumes after the marker even if that version has been deleted meanwhile. `server.Store.GetBucket(name).Versioning` and `S3Object.VersionId` show the state; old versions count toward `MaxTotalBytes`.
 - Server-side encryption headers: objects report SSE-S3 (`AES256`) by default; `aws:kms` with a key id and bucket key is stored and echoed. Nothing is actually encrypted.
 - Object tags: `x-amz-tagging` on Put, Copy (`x-amz-tagging-directive`) and multipart Initiate, Get/Put/DeleteObjectTagging, `x-amz-tagging-count` on Get/Head, S3's limits answered with `InvalidTag`.
 - Multipart: Initiate, UploadPart, Complete, Abort, ListParts, ListMultipartUploads (prefix, delimiter, markers); ETags computed as S3 does (`md5-of-md5s-N`).
@@ -135,7 +143,7 @@ host.Server.Faults...; host.Server.Requests...;   // same server, same hooks
 - Hosting on Kestrel for clients outside the process.
 - Anything not implemented answers `501 NotImplemented` naming the operation, never a silent success.
 
-Not yet: ListObjectVersions, UploadPartCopy, bucket tagging, object lock, bucket policies, SSE-C, event notifications. See the architecture plan for the roadmap and [KNOWN_DIFFERENCES.md](KNOWN_DIFFERENCES.md) for where S3, MinIO and the fake disagree.
+Not yet: UploadPartCopy, bucket tagging, object lock, bucket policies, SSE-C, event notifications. See the architecture plan for the roadmap and [KNOWN_DIFFERENCES.md](KNOWN_DIFFERENCES.md) for where S3, MinIO and the fake disagree.
 
 ## Samples
 

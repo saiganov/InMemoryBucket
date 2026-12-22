@@ -18,6 +18,14 @@ public sealed class Bucket
     private readonly Func<string> _versionIds;
     private readonly StorageBudget _budget;
     private readonly ConcurrentDictionary<string, MultipartUpload> _uploads = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// The <see cref="ObjectVersion.Sequence"/> of every version removed from the bucket, by key and wire version id, so a
+    /// ListObjectVersions page that ends on a version deleted since (the usual "list a page, delete it, list the next" loop)
+    /// still resumes at the right place. Entries are a key, an id and a number; they go when the bucket does.
+    /// </summary>
+    private readonly ConcurrentDictionary<(string Key, string VersionId), long> _removed = new();
+    private long _sequence;
     private bool _deleted;
     private volatile BucketVersioning _versioning;
     private volatile State _state = State.Empty;
@@ -199,6 +207,7 @@ public sealed class Bucket
                 }
 
                 var removed = versions[index];
+                Retire(removed);
                 Publish(key, versions.RemoveAt(index));
                 _budget.Release(removed.Size);
                 return new DeleteOutcome(removed.IsDeleteMarker, id, Versioned: true);
@@ -209,13 +218,13 @@ public sealed class Bucket
                 case BucketVersioning.Enabled:
                     EnsureLive();
                     var markerId = NewVersionId(versions);
-                    Publish(key, versions.Insert(0, new ObjectVersion(key, markerId, _clock.GetUtcNow(), Object: null)));
+                    Publish(key, versions.Insert(0, new ObjectVersion(key, markerId, _clock.GetUtcNow(), Object: null, ++_sequence)));
                     return new DeleteOutcome(DeleteMarker: true, markerId, Versioned: true);
 
                 case BucketVersioning.Suspended:
                     EnsureLive();
                     versions = RemoveNullVersion(versions);
-                    Publish(key, versions.Insert(0, new ObjectVersion(key, VersionId: null, _clock.GetUtcNow(), Object: null)));
+                    Publish(key, versions.Insert(0, new ObjectVersion(key, VersionId: null, _clock.GetUtcNow(), Object: null, ++_sequence)));
                     return new DeleteOutcome(DeleteMarker: true, VersionId: null, Versioned: true);
 
                 default:
@@ -237,13 +246,18 @@ public sealed class Bucket
         }
         else
         {
-            replaced = versions.Find(v => v.VersionId is null)?.Size ?? 0;
-            versions = versions.RemoveAll(v => v.VersionId is null);
+            var nullVersion = versions.Find(v => v.VersionId is null);
+            if (nullVersion is not null)
+            {
+                replaced = nullVersion.Size;
+                Retire(nullVersion);
+                versions = versions.Remove(nullVersion);
+            }
         }
 
         obj = obj with { VersionId = versionId };
         _budget.Reserve(obj.Size - replaced);
-        Publish(obj.Key, versions.Insert(0, new ObjectVersion(obj.Key, versionId, obj.LastModified, obj)));
+        Publish(obj.Key, versions.Insert(0, new ObjectVersion(obj.Key, versionId, obj.LastModified, obj, ++_sequence)));
         return obj;
     }
 
@@ -257,8 +271,13 @@ public sealed class Bucket
         }
 
         _budget.Release(versions[index].Size);
+        Retire(versions[index]);
         return versions.RemoveAt(index);
     }
+
+    /// <summary>Call under <c>_gate</c>: remembers where a removed version stood, for ListObjectVersions markers that name it.</summary>
+    private void Retire(ObjectVersion version)
+        => _removed[(version.Key, VersionIds.ToWire(version.VersionId))] = version.Sequence;
 
     /// <summary>Call under <c>_gate</c>: a fresh id from the generator, checked the way upload ids are.</summary>
     private string NewVersionId(ImmutableList<ObjectVersion> existing)
@@ -356,6 +375,113 @@ public sealed class Bucket
             truncated,
             truncated && lastEmitted is not null ? ContinuationTokens.Encode(lastEmitted) : null,
             contents.Count + commonPrefixes.Count);
+    }
+
+    /// <summary>
+    /// ListObjectVersions: keys in S3 order, each key's versions and delete markers newest first. <c>key-marker</c> alone
+    /// resumes after every version of that key; with <c>version-id-marker</c> it resumes after that version, so the pair
+    /// from a truncated page continues it without gaps or repeats, even when the page boundary falls inside one key and
+    /// the marker version has been deleted since.
+    /// </summary>
+    internal ListVersionsResult ListObjectVersions(ListVersionsQuery query)
+    {
+        var snapshot = _state.Versions;
+        var maxKeys = Math.Clamp(query.MaxKeys, 0, 1000);
+        var keyMarker = string.IsNullOrEmpty(query.KeyMarker) ? null : query.KeyMarker;
+        long? resumeBelow = null;
+        if (!string.IsNullOrEmpty(query.VersionIdMarker))
+        {
+            if (keyMarker is null)
+            {
+                throw new S3Exception(S3ErrorCode.InvalidArgument, "A version-id marker cannot be specified without a key marker.");
+            }
+
+            resumeBelow = MarkerSequence(snapshot, keyMarker, query.VersionIdMarker);
+        }
+
+        var versions = new List<ListedVersion>();
+        var commonPrefixes = new List<string>();
+        string? nextKey = null;
+        string? nextVersionId = null;
+        var truncated = false;
+
+        foreach (var (key, history) in snapshot)
+        {
+            if (!key.StartsWith(query.Prefix, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            var cmp = keyMarker is null ? 1 : string.CompareOrdinal(key, keyMarker);
+            if (cmp < 0 || (cmp == 0 && resumeBelow is null))
+            {
+                continue;
+            }
+
+            if (!string.IsNullOrEmpty(query.Delimiter))
+            {
+                var idx = key.IndexOf(query.Delimiter, query.Prefix.Length, StringComparison.Ordinal);
+                if (idx >= 0)
+                {
+                    var commonPrefix = key[..(idx + query.Delimiter.Length)];
+                    if (commonPrefix == keyMarker || (commonPrefixes.Count > 0 && commonPrefixes[^1] == commonPrefix))
+                    {
+                        continue; // Already rolled up, on this page or as the previous page's marker.
+                    }
+
+                    if (versions.Count + commonPrefixes.Count >= maxKeys)
+                    {
+                        truncated = true;
+                        break;
+                    }
+
+                    commonPrefixes.Add(commonPrefix);
+                    nextKey = commonPrefix;
+                    nextVersionId = null;
+                    continue;
+                }
+            }
+
+            for (var i = 0; i < history.Count; i++)
+            {
+                var version = history[i];
+                if (cmp == 0 && version.Sequence >= resumeBelow)
+                {
+                    continue; // listed on an earlier page
+                }
+
+                if (versions.Count + commonPrefixes.Count >= maxKeys)
+                {
+                    truncated = true;
+                    break;
+                }
+
+                versions.Add(new ListedVersion(version, IsLatest: i == 0));
+                nextKey = key;
+                nextVersionId = VersionIds.ToWire(version.VersionId);
+            }
+
+            if (truncated)
+            {
+                break;
+            }
+        }
+
+        return new ListVersionsResult(versions, commonPrefixes, truncated, truncated ? nextKey : null, truncated ? nextVersionId : null);
+    }
+
+    /// <summary>Where <c>version-id-marker</c> stands among the versions of <paramref name="key"/>: a version there now, or one removed since.</summary>
+    private long MarkerSequence(ImmutableSortedDictionary<string, ImmutableList<ObjectVersion>> snapshot, string key, string versionIdMarker)
+    {
+        var id = VersionIds.FromWire(versionIdMarker);
+        if (snapshot.TryGetValue(key, out var history) && history.Find(v => v.VersionId == id) is { } live)
+        {
+            return live.Sequence;
+        }
+
+        return _removed.TryGetValue((key, VersionIds.ToWire(id)), out var sequence)
+            ? sequence
+            : throw new S3Exception(S3ErrorCode.InvalidArgument, "Invalid version id specified");
     }
 
     internal MultipartUpload CreateMultipartUpload(string key, ObjectAttributes attributes, ChecksumAlgorithm? checksumAlgorithm, string? checksumType)

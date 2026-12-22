@@ -1,0 +1,54 @@
+HTTP 200
+Content-Type: application/xml
+Date: Thu, 01 Jan 2026 00:01:00 GMT
+Server: InMemoryBucket
+x-amz-id-2: InMemoryBucket
+x-amz-request-id: 0000000000000004
+
+<?xml version="1.0" encoding="utf-8"?>
+<ListVersionsResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/">
+  <Name>snap</Name>
+  <Prefix></Prefix>
+  <KeyMarker></KeyMarker>
+  <VersionIdMarker></VersionIdMarker>
+  <NextKeyMarker>key.txt</NextKeyMarker>
+  <NextVersionIdMarker>version-1</NextVersionIdMarker>
+  <MaxKeys>3</MaxKeys>
+  <IsTruncated>true</IsTruncated>
+  <DeleteMarker>
+    <Key>dir/a.json</Key>
+    <VersionId>version-2</VersionId>
+    <IsLatest>true</IsLatest>
+    <LastModified>2026-01-01T00:01:00.000Z</LastModified>
+    <Owner>
+      <ID>inmemorybucket</ID>
+      <DisplayName>inmemorybucket</DisplayName>
+    </Owner>
+  </DeleteMarker>
+  <Version>
+    <Key>dir/a.json</Key>
+    <VersionId>null</VersionId>
+    <IsLatest>false</IsLatest>
+    <LastModified>2026-01-01T00:00:00.000Z</LastModified>
+    <ETag>"99914b932bd37a50b983c5e7c90ae93b"</ETag>
+    <Size>2</Size>
+    <StorageClass>STANDARD</StorageClass>
+    <Owner>
+      <ID>inmemorybucket</ID>
+      <DisplayName>inmemorybucket</DisplayName>
+    </Owner>
+  </Version>
+  <Version>
+    <Key>key.txt</Key>
+    <VersionId>version-1</VersionId>
+    <IsLatest>true</IsLatest>
+    <LastModified>2026-01-01T00:01:00.000Z</LastModified>
+    <ETag>"a9f0e61a137d86aa9db53465e0801612"</ETag>
+    <Size>6</Size>
+    <StorageClass>STANDARD</StorageClass>
+    <Owner>
+      <ID>inmemorybucket</ID>
+      <DisplayName>inmemorybucket</DisplayName>
+    </Owner>
+  </Version>
+</ListVersionsResult>
