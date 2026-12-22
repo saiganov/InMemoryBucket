@@ -163,6 +163,8 @@ public sealed class ListVersionsTests : IDisposable
             VersionIdMarker = first.NextVersionIdMarker,
         }, Ct);
         var objects = await _s3.ListObjectsV2Async(new ListObjectsV2Request { BucketName = Bucket }, Ct);
+        var objectsV1 = await _s3.ListObjectsAsync(new ListObjectsRequest { BucketName = Bucket }, Ct);
+        var uploads = await _s3.ListMultipartUploadsAsync(new ListMultipartUploadsRequest { BucketName = Bucket, MaxUploads = 50 }, Ct);
 
         Assert.True(first.IsTruncated);
         Assert.Equal(2, first.MaxKeys);
@@ -171,6 +173,8 @@ public sealed class ListVersionsTests : IDisposable
         Assert.False(second.IsTruncated);
         Assert.Equal(["v1"], second.Versions.Select(v => v.VersionId));
         Assert.Equal(2, objects.MaxKeys); // the other listings honour the limit too
+        Assert.Equal(2, objectsV1.MaxKeys);
+        Assert.Equal(2, uploads.MaxUploads);
     }
 
     [Fact]
@@ -207,16 +211,28 @@ public sealed class ListVersionsTests : IDisposable
     }
 
     [Fact]
-    public async Task Version_id_marker_the_bucket_never_had_is_refused()
+    public async Task Version_id_marker_the_key_does_not_know_goes_on_with_the_next_key()
     {
         await SetVersioningAsync(VersionStatus.Enabled);
         await PutAsync("doc", "1");
+        await PutAsync("next", "2");
 
-        var error = await Assert.ThrowsAsync<AmazonS3Exception>(
-            () => _s3.ListVersionsAsync(new ListVersionsRequest { BucketName = Bucket, KeyMarker = "doc", VersionIdMarker = "never" }, Ct));
+        var listed = await _s3.ListVersionsAsync(new ListVersionsRequest { BucketName = Bucket, KeyMarker = "doc", VersionIdMarker = "never" }, Ct);
 
-        Assert.Equal(HttpStatusCode.BadRequest, error.StatusCode);
-        Assert.Equal("InvalidArgument", error.ErrorCode);
+        Assert.Equal(["next@v2"], listed.Versions.Select(v => $"{v.Key}@{v.VersionId}"));
+    }
+
+    [Fact]
+    public async Task Removed_versions_are_forgotten_once_their_key_has_no_versions_left()
+    {
+        await SetVersioningAsync(VersionStatus.Enabled);
+        await PutAsync("doc", "1");
+        await _s3.DeleteObjectAsync(new DeleteObjectRequest { BucketName = Bucket, Key = "doc", VersionId = "v1" }, Ct);
+        await PutAsync("doc", "2"); // the key starts over: v1 is unknown again
+
+        var listed = await _s3.ListVersionsAsync(new ListVersionsRequest { BucketName = Bucket, KeyMarker = "doc", VersionIdMarker = "v1" }, Ct);
+
+        Assert.Empty(listed.Versions ?? []); // v2 is newer than the marker, as a version written after it is on S3
     }
 
     [Fact]

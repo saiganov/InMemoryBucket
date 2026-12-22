@@ -72,14 +72,14 @@ InMemoryBucket.InMemoryBucketOptions.EnforcePresignedExpiry.set -> void
 InMemoryBucket.InMemoryBucketOptions.Host.get -> string!
 InMemoryBucket.InMemoryBucketOptions.Host.set -> void
 InMemoryBucket.InMemoryBucketOptions.InMemoryBucketOptions() -> void
+InMemoryBucket.InMemoryBucketOptions.ListPageLimit.get -> int
+InMemoryBucket.InMemoryBucketOptions.ListPageLimit.set -> void
 InMemoryBucket.InMemoryBucketOptions.Logger.get -> Microsoft.Extensions.Logging.ILogger?
 InMemoryBucket.InMemoryBucketOptions.Logger.set -> void
 InMemoryBucket.InMemoryBucketOptions.MaxTotalBytes.get -> long?
 InMemoryBucket.InMemoryBucketOptions.MaxTotalBytes.set -> void
 InMemoryBucket.InMemoryBucketOptions.OwnerDisplayName.get -> string!
 InMemoryBucket.InMemoryBucketOptions.OwnerDisplayName.set -> void
-InMemoryBucket.InMemoryBucketOptions.ListPageLimit.get -> int
-InMemoryBucket.InMemoryBucketOptions.ListPageLimit.set -> void
 InMemoryBucket.InMemoryBucketOptions.OwnerId.get -> string!
 InMemoryBucket.InMemoryBucketOptions.OwnerId.set -> void
 InMemoryBucket.InMemoryBucketOptions.Region.get -> string!
