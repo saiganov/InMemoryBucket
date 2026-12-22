@@ -27,14 +27,27 @@ public abstract partial class S3ContractTests
     private async Task<string?> PutVersionAsync(string key, string body)
     {
         var response = await S3.PutObjectAsync(new PutObjectRequest { BucketName = Bucket, Key = key, ContentBody = body }, Ct);
-        Track(key, response.VersionId);
+        Track(key, string.IsNullOrEmpty(response.VersionId) ? "null" : response.VersionId);
         return response.VersionId;
+    }
+
+    /// <summary>The <c>null</c> version id, which MinIO leaves out of its responses (see <see cref="S3Backend.ReportsNullVersionId"/>).</summary>
+    private void AssertNullVersionId(string? actual)
+    {
+        if (Backend.ReportsNullVersionId)
+        {
+            Assert.Equal("null", actual);
+        }
+        else
+        {
+            Assert.True(string.IsNullOrEmpty(actual) || actual == "null", $"Expected the null version, got '{actual}'.");
+        }
     }
 
     private async Task<DeleteObjectResponse> DeleteAsync(string key, string? versionId = null)
     {
         var response = await S3.DeleteObjectAsync(new DeleteObjectRequest { BucketName = Bucket, Key = key, VersionId = versionId }, Ct);
-        Track(key, response.VersionId);
+        Track(key, response.DeleteMarker == "true" && string.IsNullOrEmpty(response.VersionId) ? "null" : response.VersionId);
         return response;
     }
 
@@ -52,7 +65,15 @@ public abstract partial class S3ContractTests
     private async Task<string> ReadVersionAsync(string key, string versionId)
     {
         using var response = await S3.GetObjectAsync(new GetObjectRequest { BucketName = Bucket, Key = key, VersionId = versionId }, Ct);
-        Assert.Equal(versionId, response.VersionId);
+        if (versionId == "null")
+        {
+            AssertNullVersionId(response.VersionId);
+        }
+        else
+        {
+            Assert.Equal(versionId, response.VersionId);
+        }
+
         using var reader = new StreamReader(response.ResponseStream);
         return await reader.ReadToEndAsync(Ct);
     }
@@ -70,6 +91,36 @@ public abstract partial class S3ContractTests
                 return;
             }
         }
+    }
+
+    /// <summary>
+    /// Deletes every version and delete marker through ListObjectVersions where the backend has it (MinIO). The fake
+    /// answers 501 until it does, and the tests delete what they created by id instead.
+    /// </summary>
+    private async Task DeleteListedVersionsAsync(string bucket)
+    {
+        var request = new ListVersionsRequest { BucketName = bucket };
+        ListVersionsResponse page;
+        do
+        {
+            try
+            {
+                page = await S3.ListVersionsAsync(request, CancellationToken.None);
+            }
+            catch (AmazonS3Exception e) when (e.StatusCode == HttpStatusCode.NotImplemented)
+            {
+                return;
+            }
+
+            foreach (var version in page.Versions ?? [])
+            {
+                await S3.DeleteObjectAsync(new DeleteObjectRequest { BucketName = bucket, Key = version.Key, VersionId = version.VersionId }, CancellationToken.None);
+            }
+
+            request.KeyMarker = page.NextKeyMarker;
+            request.VersionIdMarker = page.NextVersionIdMarker;
+        }
+        while (page.IsTruncated == true);
     }
 
     // ------------------------------------------------------------- versioning
@@ -132,7 +183,6 @@ public abstract partial class S3ContractTests
         var head = await S3.GetObjectMetadataAsync(new GetObjectMetadataRequest { BucketName = Bucket, Key = "doc", VersionId = v1 }, Ct);
         Assert.Equal(v1, head.VersionId);
         Assert.Equal(5, head.ContentLength);
-        Track("doc", "null");
     }
 
     [Fact]
@@ -212,15 +262,15 @@ public abstract partial class S3ContractTests
         var v1 = await PutVersionAsync("susp", "versioned");
         await SetVersioningAsync(VersionStatus.Suspended);
 
-        Assert.Equal("null", await PutVersionAsync("susp", "null one"));
-        Assert.Equal("null", await PutVersionAsync("susp", "null two"));
+        AssertNullVersionId(await PutVersionAsync("susp", "null one"));
+        AssertNullVersionId(await PutVersionAsync("susp", "null two"));
         Assert.Equal("null two", await ReadVersionAsync("susp", "null")); // the second write replaced the null version
         Assert.Equal("versioned", await ReadVersionAsync("susp", v1!));
 
         var deleted = await DeleteAsync("susp");
 
         Assert.Equal("true", deleted.DeleteMarker);
-        Assert.Equal("null", deleted.VersionId);
+        AssertNullVersionId(deleted.VersionId);
         var current = await Assert.ThrowsAnyAsync<AmazonS3Exception>(() => ReadAsync("susp"));
         Assert.Equal("NoSuchKey", current.ErrorCode);
         var nullVersion = await Assert.ThrowsAnyAsync<AmazonS3Exception>(() => ReadVersionAsync("susp", "null"));

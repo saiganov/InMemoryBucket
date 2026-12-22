@@ -11,6 +11,7 @@ the fake deliberately behave differently, the difference is listed here and the 
 | Default encryption | Every object is reported as SSE-S3: `x-amz-server-side-encryption: AES256` on writes and reads. KMS settings (`aws:kms`, key id, bucket key) are stored and echoed; nothing is encrypted in memory. | Without a KMS configured, no encryption header is sent, or it is sent empty. | `ReportsDefaultEncryption` |
 | `PutObjectTagging` with more than 10 tags | 400 `InvalidTag`. | 400 `BadRequest`. Over-long keys and values are `InvalidTag` on both. | `TooManyTagsErrorCode` |
 | `ListObjectsV2` when the key count is a multiple of `max-keys` | The last full page has `IsTruncated=false`. | One more, empty page is returned before `IsTruncated=false`. | `MayReturnTrailingEmptyPage` |
+| Writes and reads of the `null` version (before versioning, or while it is suspended) | `x-amz-version-id: null` in the response. | No `x-amz-version-id` header, so the SDK reports no version id. | `ReportsNullVersionId` |
 
 ## Fake-only behaviour
 

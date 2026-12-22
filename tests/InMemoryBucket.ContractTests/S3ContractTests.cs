@@ -73,6 +73,7 @@ public abstract partial class S3ContractTests : IAsyncLifetime
             }
             while (page.IsTruncated == true);
 
+            await DeleteListedVersionsAsync(bucket);
             await S3.DeleteBucketAsync(bucket, CancellationToken.None);
         }
         catch (AmazonS3Exception e) when (e.ErrorCode == "NoSuchBucket")

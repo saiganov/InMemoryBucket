@@ -47,4 +47,10 @@ public abstract class S3Backend
     /// (same 400 status). Over-long tag keys and values are <c>InvalidTag</c> on both.
     /// </summary>
     public virtual string TooManyTagsErrorCode => Flavor == S3Flavor.MinIO ? "BadRequest" : "InvalidTag";
+
+    /// <summary>
+    /// AWS sends <c>x-amz-version-id: null</c> when a write or read touches the <c>null</c> version (written before versioning
+    /// or while it is suspended). MinIO omits the header for it, so the SDK reports no version id.
+    /// </summary>
+    public virtual bool ReportsNullVersionId => Flavor != S3Flavor.MinIO;
 }
